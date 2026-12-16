@@ -1,9 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:file/file.dart';
 import 'package:flutter/material.dart';
-import 'package:multi_split_view/multi_split_view.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart';
 import 'package:pathplanner/commands/command.dart';
 import 'package:pathplanner/commands/command_groups.dart';
@@ -21,10 +22,11 @@ import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
-import 'package:pathplanner/widgets/conditional_widget.dart';
+import 'package:pathplanner/pages/project/project_explorer.dart';
+import 'package:pathplanner/pages/project/project_home.dart';
+import 'package:pathplanner/pages/project/workspace_tabs.dart';
 import 'package:pathplanner/widgets/dialogs/management_dialog.dart';
 import 'package:pathplanner/widgets/field_image.dart';
-import 'package:pathplanner/widgets/renamable_title.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:undo/undo.dart';
 import 'package:watcher/watcher.dart';
@@ -48,6 +50,9 @@ class ProjectPage extends StatefulWidget {
   // Stupid workaround to get when settings are updated
   static bool settingsUpdated = false;
 
+  /// Lets the mouse "back" button step back through open tabs. Returns true if it handled it.
+  static bool Function()? backHandler;
+
   const ProjectPage({
     super.key,
     required this.prefs,
@@ -69,7 +74,6 @@ class ProjectPage extends StatefulWidget {
 }
 
 class _ProjectPageState extends State<ProjectPage> {
-  final MultiSplitViewController _controller = MultiSplitViewController();
   List<PathPlannerPath> _paths = [];
   List<String> _pathFolders = [];
   List<PathPlannerAuto> _autos = [];
@@ -82,24 +86,23 @@ class _ProjectPageState extends State<ProjectPage> {
   late String _autoSortValue;
   late bool _pathsCompact;
   late bool _autosCompact;
-  late int _pathGridCount;
-  late int _autosGridCount;
   DirectoryWatcher? _chorWatcher;
   StreamSubscription<WatchEvent>? _chorWatcherSub;
-
-  String _pathSearchQuery = '';
-  String _autoSearchQuery = '';
 
   late TextEditingController _pathSearchController;
   late TextEditingController _autoSearchController;
 
   bool _loading = true;
 
-  String? _pathFolder;
-  String? _autoFolder;
-  bool _inChoreoFolder = false;
+  // Open editors. _activeTab 0 is the project overview, tab i is _tabs[i - 1].
+  final List<WorkspaceTab> _tabs = [];
+  int _activeTab = 0;
+  // The tabs the user visited before the current one (null = project overview)
+  final List<WorkspaceTab?> _tabHistory = [];
 
-  final GlobalKey _addAutoKey = GlobalKey();
+  // The explorer side bar
+  late bool _explorerVisible;
+  late double _explorerWidth;
 
   FileSystem get fs => widget.fs;
 
@@ -110,18 +113,13 @@ class _ProjectPageState extends State<ProjectPage> {
     _pathSearchController = TextEditingController();
     _autoSearchController = TextEditingController();
 
-    double leftWeight = widget.prefs.getDouble(PrefsKeys.projectLeftWeight) ??
-        Defaults.projectLeftWeight;
-    _controller.areas = [
-      Area(
-        weight: leftWeight,
-        minimalWeight: 0.33,
-      ),
-      Area(
-        weight: 1.0 - leftWeight,
-        minimalWeight: 0.33,
-      ),
-    ];
+    _explorerVisible = widget.prefs.getBool(PrefsKeys.explorerVisible) ??
+        Defaults.explorerVisible;
+    _explorerWidth = widget.prefs.getDouble(PrefsKeys.explorerWidth) ??
+        Defaults.explorerWidth;
+
+    HardwareKeyboard.instance.addHandler(_onTabKeyEvent);
+    ProjectPage.backHandler = _goBackOneTab;
 
     _pathSortValue = widget.prefs.getString(PrefsKeys.pathSortOption) ??
         Defaults.pathSortOption;
@@ -131,9 +129,6 @@ class _ProjectPageState extends State<ProjectPage> {
         Defaults.pathsCompactView;
     _autosCompact = widget.prefs.getBool(PrefsKeys.autosCompactView) ??
         Defaults.autosCompactView;
-
-    _pathGridCount = _getCrossAxisCountForWeight(leftWeight);
-    _autosGridCount = _getCrossAxisCountForWeight(1.0 - leftWeight);
 
     _pathFolders = widget.prefs.getStringList(PrefsKeys.pathFolders) ??
         Defaults.pathFolders;
@@ -154,10 +149,14 @@ class _ProjectPageState extends State<ProjectPage> {
             loadTimer = Timer(const Duration(milliseconds: 500), () {
               _load();
               if (mounted) {
-                if (Navigator.of(this.context).canPop()) {
-                  // We might have a path or auto open, close it
-                  Navigator.of(this.context).pop();
-                }
+                // The Choreo files changed on disk, so close any open Choreo editors
+                setState(() {
+                  for (final tab in List.of(_tabs)) {
+                    if (tab.kind == WorkspaceTabKind.choreoPath) {
+                      _closeTab(tab);
+                    }
+                  }
+                });
 
                 ScaffoldMessenger.of(this.context).showSnackBar(
                     const SnackBar(content: Text('Reloaded Choreo paths')));
@@ -173,6 +172,10 @@ class _ProjectPageState extends State<ProjectPage> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onTabKeyEvent);
+    if (ProjectPage.backHandler == _goBackOneTab) {
+      ProjectPage.backHandler = null;
+    }
     _chorWatcherSub?.cancel();
 
     _pathSearchController.dispose();
@@ -229,9 +232,6 @@ class _ProjectPageState extends State<ProjectPage> {
       _paths = paths;
       _autos = autos;
       _choreoPaths = choreoPaths;
-      _pathFolder = null;
-      _autoFolder = null;
-      _inChoreoFolder = false;
 
       if (_paths.isEmpty) {
         _paths.add(PathPlannerPath.defaultPath(
@@ -245,14 +245,14 @@ class _ProjectPageState extends State<ProjectPage> {
       _sortPaths(_pathSortValue);
       _sortAutos(_autoSortValue);
 
+      _retargetTabs();
+
       _loading = false;
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    ColorScheme colorScheme = Theme.of(context).colorScheme;
-
     // Update _pathSortValue from shared preferences
     _pathSortValue = widget.prefs.getString(PrefsKeys.pathSortOption) ??
         Defaults.pathSortOption;
@@ -279,153 +279,50 @@ class _ProjectPageState extends State<ProjectPage> {
       ProjectPage.settingsUpdated = false;
     }
 
-    return Stack(
-      children: [
-        Container(
-          color: colorScheme.surfaceTint.withAlpha(15),
-          child: MultiSplitViewTheme(
-            data: MultiSplitViewThemeData(
-              dividerPainter: DividerPainters.grooved1(
-                color: colorScheme.surfaceContainerHighest,
-                highlightedColor: colorScheme.primary,
-              ),
-            ),
-            child: MultiSplitView(
-              axis: Axis.horizontal,
-              controller: _controller,
-              onWeightChange: () {
-                setState(() {
-                  _pathGridCount =
-                      _getCrossAxisCountForWeight(_controller.areas[0].weight!);
-                  _autosGridCount = _getCrossAxisCountForWeight(
-                      1.0 - _controller.areas[0].weight!);
-                });
-                widget.prefs.setDouble(PrefsKeys.projectLeftWeight,
-                    _controller.areas[0].weight ?? Defaults.projectLeftWeight);
-              },
-              children: [
-                _buildPathsGrid(context),
-                _buildAutosGrid(context),
-              ],
-            ),
-          ),
-        ),
-        Align(
-          alignment: Alignment.bottomRight,
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: FloatingActionButton(
-              clipBehavior: Clip.antiAlias,
-              tooltip: 'Manage Events & Linked Waypoints',
-              backgroundColor: colorScheme.surface,
-              foregroundColor: colorScheme.onSurface,
-              onPressed: () => showDialog(
-                context: context,
-                builder: (BuildContext context) => ManagementDialog(
-                  onEventRenamed: (String oldName, String newName) {
-                    setState(() {
-                      for (PathPlannerPath path in _paths) {
-                        for (EventMarker m in path.eventMarkers) {
-                          if (m.command != null) {
-                            _replaceNamedCommand(oldName, newName, m.command!);
-                          }
-                          if (m.name == oldName) {
-                            m.name = newName;
-                          }
-                        }
-                        path.generateAndSavePath();
-                      }
-
-                      for (PathPlannerAuto auto in _autos) {
-                        for (Command cmd in auto.sequence.commands) {
-                          _replaceNamedCommand(oldName, newName, cmd);
-                        }
-                        auto.saveFile();
-                      }
-                    });
-                  },
-                  onEventDeleted: (String name) {
-                    setState(() {
-                      for (PathPlannerPath path in _paths) {
-                        for (EventMarker m in path.eventMarkers) {
-                          if (m.command != null) {
-                            _replaceNamedCommand(name, null, m.command!);
-                          }
-                          if (m.name == name) {
-                            m.name = '';
-                          }
-                        }
-                        path.generateAndSavePath();
-                      }
-
-                      for (PathPlannerAuto auto in _autos) {
-                        for (Command cmd in auto.sequence.commands) {
-                          _replaceNamedCommand(name, null, cmd);
-                        }
-                        auto.saveFile();
-                      }
-                    });
-                  },
-                  onLinkedRenamed: (String oldName, String newName) {
-                    setState(() {
-                      Pose2d? pose = Waypoint.linked.remove(oldName);
-
-                      if (pose != null) {
-                        Waypoint.linked[newName] = pose;
-
-                        for (PathPlannerPath path in _paths) {
-                          bool changed = false;
-
-                          for (Waypoint w in path.waypoints) {
-                            if (w.linkedName == oldName) {
-                              w.linkedName = newName;
-                              changed = true;
-                            }
-                          }
-
-                          if (changed) {
-                            path.generateAndSavePath();
-                          }
-                        }
-                      }
-                    });
-                  },
-                  onLinkedDeleted: (String name) {
-                    setState(() {
-                      Waypoint.linked.remove(name);
-
-                      for (PathPlannerPath path in _paths) {
-                        bool changed = false;
-
-                        for (Waypoint w in path.waypoints) {
-                          if (w.linkedName == name) {
-                            w.linkedName = null;
-                            changed = true;
-                          }
-                        }
-
-                        if (changed) {
-                          path.generateAndSavePath();
-                        }
-                      }
-                    });
-                  },
-                ),
-              ),
-              // Dumb hack to get an elevation surface tint
-              child: Stack(
-                children: [
-                  Container(
-                    color: colorScheme.surfaceTint.withAlpha(30),
-                  ),
-                  const Center(child: Icon(Icons.edit_note_rounded)),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ],
+    final projectView = ProjectHome(
+      key: const ValueKey('project-home'),
+      projectName: _projectName(),
+      paths: _paths,
+      pathFolders: _pathFolders,
+      autos: _autos,
+      autoFolders: _autoFolders,
+      choreoPaths: _choreoPaths,
+      buildPathCard: (path) =>
+          _buildPathCard(_paths.indexOf(path), this.context),
+      buildAutoCard: (auto) =>
+          _buildAutoCard(_autos.indexOf(auto), this.context),
+      buildChoreoCard: (path) =>
+          _buildChoreoPathCard(_choreoPaths.indexOf(path), this.context),
+      compact: _pathsCompact,
+      sort: _pathSortValue,
+      onCompactChanged: (value) {
+        widget.prefs.setBool(PrefsKeys.pathsCompactView, value);
+        setState(() {
+          _pathsCompact = value;
+          _autosCompact = value;
+        });
+      },
+      onSortChanged: (value) {
+        widget.prefs.setString(PrefsKeys.pathSortOption, value);
+        widget.prefs.setString(PrefsKeys.autoSortOption, value);
+        setState(() {
+          _pathSortValue = value;
+          _autoSortValue = value;
+          _sortPaths(value);
+          _sortAutos(value);
+        });
+      },
+      onNewPath: (folder) => _createNewPath(folder: folder),
+      onNewAuto: (folder, choreo) =>
+          _createNewAutoIn(folder: folder, choreo: choreo),
+      onNewFolder: _onNewFolder,
+      onRenameFolder: _onRenameFolder,
+      onDeleteFolder: _onDeleteFolder,
+      onMoveToFolder: _onMoveToFolder,
+      onManage: _showManagementDialog,
     );
+
+    return _buildWorkspace(projectView);
   }
 
   void _replaceNamedCommand(
@@ -437,472 +334,6 @@ class _ProjectPageState extends State<ProjectPage> {
         _replaceNamedCommand(originalName, newName, cmd);
       }
     }
-  }
-
-  Widget _buildPathsGrid(BuildContext context) {
-    ColorScheme colorScheme = Theme.of(context).colorScheme;
-
-    if (_inChoreoFolder) {
-      return Padding(
-        padding: const EdgeInsets.only(left: 8.0, bottom: 8.0),
-        child: Card(
-          elevation: 0.0,
-          margin: const EdgeInsets.all(0),
-          color: colorScheme.surface,
-          child: Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildOptionsRow(
-                  sortValue: _pathSortValue,
-                  viewValue: _pathsCompact,
-                  onSortChanged: (value) async {
-                    await widget.prefs
-                        .setString(PrefsKeys.pathSortOption, value);
-                    setState(() {
-                      _pathSortValue = value;
-                      _sortPaths(_pathSortValue);
-                    });
-                  },
-                  onViewChanged: (value) {
-                    widget.prefs.setBool(PrefsKeys.pathsCompactView, value);
-                    setState(() {
-                      _pathsCompact = value;
-                    });
-                  },
-                  onSearchChanged: (value) {
-                    setState(() {
-                      _pathSearchQuery = value;
-                    });
-                  },
-                  searchController: _pathSearchController,
-                  onAddFolder: () {
-                    String folderName = 'New Folder';
-                    while (_pathFolders.contains(folderName)) {
-                      folderName = 'New $folderName';
-                    }
-
-                    setState(() {
-                      _pathFolders.add(folderName);
-                      _sortPaths(_pathSortValue);
-                    });
-                    widget.prefs
-                        .setStringList(PrefsKeys.pathFolders, _pathFolders);
-                    widget.onFoldersChanged?.call();
-                  },
-                  onAddItem: () {
-                    List<String> pathNames = [];
-                    for (PathPlannerPath path in _paths) {
-                      pathNames.add(path.name);
-                    }
-                    String pathName = 'New Path';
-                    while (pathNames.contains(pathName)) {
-                      pathName = 'New $pathName';
-                    }
-
-                    setState(() {
-                      _paths.add(PathPlannerPath.defaultPath(
-                        pathDir: _pathsDirectory.path,
-                        name: pathName,
-                        fs: fs,
-                        folder: _pathFolder,
-                        constraints: _getDefaultConstraints(),
-                      ));
-                      _sortPaths(_pathSortValue);
-                    });
-                  },
-                  isPathsView: true,
-                ),
-                GridView.count(
-                  crossAxisCount: _pathGridCount,
-                  childAspectRatio: 5.5,
-                  shrinkWrap: true,
-                  children: [
-                    Card(
-                      elevation: 2,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(12),
-                        onTap: () {
-                          setState(() {
-                            _inChoreoFolder = false;
-                          });
-                        },
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(horizontal: 8.0),
-                          child: Row(
-                            children: [
-                              Icon(Icons.drive_file_move_rtl_outlined),
-                              SizedBox(width: 12),
-                              Expanded(
-                                child: FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  alignment: Alignment.centerLeft,
-                                  child: Text(
-                                    'Root Folder',
-                                    style: TextStyle(
-                                      fontSize: 20,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Expanded(
-                  child: GridView.count(
-                    crossAxisCount:
-                        _pathsCompact ? _pathGridCount + 1 : _pathGridCount,
-                    childAspectRatio: _pathsCompact ? 2.5 : 1.55,
-                    children: [
-                      for (int i = 0; i < _choreoPaths.length; i++)
-                        _buildChoreoPathCard(i, context),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(left: 8.0, top: 8.0),
-      child: Card(
-        elevation: 0.0,
-        margin: const EdgeInsets.all(0),
-        color: colorScheme.surface,
-        child: Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: Column(
-            children: [
-              const SizedBox(height: 8),
-              _buildOptionsRow(
-                sortValue: _pathSortValue,
-                viewValue: _pathsCompact,
-                onSortChanged: (value) {
-                  widget.prefs.setString(PrefsKeys.pathSortOption, value);
-                  setState(() {
-                    _pathSortValue = value;
-                    _sortPaths(_pathSortValue);
-                  });
-                },
-                onViewChanged: (value) {
-                  widget.prefs.setBool(PrefsKeys.pathsCompactView, value);
-                  setState(() {
-                    _pathsCompact = value;
-                  });
-                },
-                onSearchChanged: (value) {
-                  setState(() {
-                    _pathSearchQuery = value;
-                  });
-                },
-                searchController: _pathSearchController,
-                onAddFolder: () {
-                  String folderName = 'New Folder';
-                  while (_pathFolders.contains(folderName)) {
-                    folderName = 'New $folderName';
-                  }
-
-                  setState(() {
-                    _pathFolders.add(folderName);
-                    _sortPaths(_pathSortValue);
-                  });
-                  widget.prefs
-                      .setStringList(PrefsKeys.pathFolders, _pathFolders);
-                  widget.onFoldersChanged?.call();
-                },
-                onAddItem: () {
-                  List<String> pathNames = [];
-                  for (PathPlannerPath path in _paths) {
-                    pathNames.add(path.name);
-                  }
-                  String pathName = 'New Path';
-                  while (pathNames.contains(pathName)) {
-                    pathName = 'New $pathName';
-                  }
-
-                  setState(() {
-                    _paths.add(PathPlannerPath.defaultPath(
-                      pathDir: _pathsDirectory.path,
-                      name: pathName,
-                      fs: fs,
-                      folder: _pathFolder,
-                      constraints: _getDefaultConstraints(),
-                    ));
-                    _sortPaths(_pathSortValue);
-                  });
-                },
-                isPathsView: true,
-              ),
-              Expanded(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    ConditionalWidget(
-                      condition: _pathFolder == null,
-                      falseChild: GridView.count(
-                        crossAxisCount: _pathGridCount,
-                        childAspectRatio: 5.5,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: [
-                          DragTarget<PathPlannerPath>(
-                            onAcceptWithDetails: (details) {
-                              setState(() {
-                                details.data.folder = null;
-                                details.data.generateAndSavePath();
-                              });
-                            },
-                            builder: (context, candidates, rejects) {
-                              ColorScheme colorScheme =
-                                  Theme.of(context).colorScheme;
-                              return Card(
-                                elevation: 2,
-                                color: candidates.isNotEmpty
-                                    ? colorScheme.primary
-                                    : colorScheme.surface,
-                                surfaceTintColor: colorScheme.surfaceTint,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(12),
-                                  onTap: () {
-                                    setState(() {
-                                      _pathFolder = null;
-                                    });
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8.0),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.drive_file_move_rtl_outlined,
-                                          color: candidates.isNotEmpty
-                                              ? colorScheme.onPrimary
-                                              : null,
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            alignment: Alignment.centerLeft,
-                                            child: Text(
-                                              'Root Folder',
-                                              style: TextStyle(
-                                                fontSize: 20,
-                                                color: candidates.isNotEmpty
-                                                    ? colorScheme.onPrimary
-                                                    : null,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                      trueChild: GridView.count(
-                        crossAxisCount: _pathGridCount,
-                        childAspectRatio: 5.5,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: [
-                          if (_choreoPaths.isNotEmpty)
-                            Card(
-                              elevation: 2,
-                              color: colorScheme.surface,
-                              surfaceTintColor: colorScheme.surfaceTint,
-                              child: InkWell(
-                                borderRadius: BorderRadius.circular(12),
-                                onTap: () {
-                                  setState(() {
-                                    _inChoreoFolder = true;
-                                  });
-                                },
-                                child: const Padding(
-                                  padding:
-                                      EdgeInsets.symmetric(horizontal: 8.0),
-                                  child: Row(
-                                    children: [
-                                      Icon(Icons.folder_outlined),
-                                      SizedBox(width: 12),
-                                      Expanded(
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          alignment: Alignment.centerLeft,
-                                          child: Text(
-                                            'Choreo Paths',
-                                            style: TextStyle(
-                                              fontSize: 20,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          for (int i = 0; i < _pathFolders.length; i++)
-                            DragTarget<PathPlannerPath>(
-                              onAcceptWithDetails: (details) {
-                                setState(() {
-                                  details.data.folder = _pathFolders[i];
-                                  details.data.generateAndSavePath();
-                                });
-                              },
-                              builder: (context, candidates, rejects) {
-                                ColorScheme colorScheme =
-                                    Theme.of(context).colorScheme;
-                                return Card(
-                                  elevation: 2,
-                                  color: candidates.isNotEmpty
-                                      ? colorScheme.primary
-                                      : colorScheme.surface,
-                                  surfaceTintColor: colorScheme.surfaceTint,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(12),
-                                    onTap: () {
-                                      setState(() {
-                                        _pathFolder = _pathFolders[i];
-                                      });
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 8.0),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            Icons.folder_outlined,
-                                            color: candidates.isNotEmpty
-                                                ? colorScheme.onPrimary
-                                                : null,
-                                          ),
-                                          Expanded(
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              alignment: Alignment.centerLeft,
-                                              child: RenamableTitle(
-                                                title: _pathFolders[i],
-                                                textStyle: TextStyle(
-                                                  fontSize: 20,
-                                                  color: candidates.isNotEmpty
-                                                      ? colorScheme.onPrimary
-                                                      : null,
-                                                ),
-                                                onRename: (newName) {
-                                                  if (newName !=
-                                                      _pathFolders[i]) {
-                                                    if (_pathFolders
-                                                        .contains(newName)) {
-                                                      showDialog(
-                                                          context: context,
-                                                          builder: (BuildContext
-                                                              context) {
-                                                            ColorScheme
-                                                                colorScheme =
-                                                                Theme.of(
-                                                                        context)
-                                                                    .colorScheme;
-                                                            return AlertDialog(
-                                                              backgroundColor:
-                                                                  colorScheme
-                                                                      .surface,
-                                                              surfaceTintColor:
-                                                                  colorScheme
-                                                                      .surfaceTint,
-                                                              title: const Text(
-                                                                  'Unable to Rename'),
-                                                              content: Text(
-                                                                  'The folder "$newName" already exists'),
-                                                              actions: [
-                                                                TextButton(
-                                                                  onPressed:
-                                                                      Navigator.of(
-                                                                              context)
-                                                                          .pop,
-                                                                  child:
-                                                                      const Text(
-                                                                          'OK'),
-                                                                ),
-                                                              ],
-                                                            );
-                                                          });
-                                                    } else {
-                                                      setState(() {
-                                                        for (PathPlannerPath path
-                                                            in _paths) {
-                                                          if (path.folder ==
-                                                              _pathFolders[i]) {
-                                                            path.folder =
-                                                                newName;
-                                                            path.generateAndSavePath();
-                                                          }
-                                                        }
-                                                        _pathFolders[i] =
-                                                            newName;
-                                                      });
-                                                      widget.prefs
-                                                          .setStringList(
-                                                              PrefsKeys
-                                                                  .pathFolders,
-                                                              _pathFolders);
-                                                      widget.onFoldersChanged
-                                                          ?.call();
-                                                    }
-                                                  }
-                                                },
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (_pathFolders.isNotEmpty || _choreoPaths.isNotEmpty)
-                      const SizedBox(height: 8),
-                    GridView.count(
-                      crossAxisCount:
-                          _pathsCompact ? _pathGridCount + 1 : _pathGridCount,
-                      childAspectRatio: _pathsCompact ? 2.5 : 1.55,
-                      physics: const NeverScrollableScrollPhysics(),
-                      shrinkWrap: true,
-                      children: [
-                        for (int i = 0; i < _paths.length; i++)
-                          if (_paths[i].folder == _pathFolder &&
-                              _paths[i]
-                                  .name
-                                  .toLowerCase()
-                                  .contains(_pathSearchQuery.toLowerCase()))
-                            _buildPathCard(i, context),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Widget _buildPathCard(int i, BuildContext context) {
@@ -971,21 +402,7 @@ class _ProjectPageState extends State<ProjectPage> {
       showOptions: false,
       paths: [_choreoPaths[i].pathPositions],
       choreoItem: true,
-      onOpened: () async {
-        await Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (context) => ChoreoPathEditorPage(
-              prefs: widget.prefs,
-              path: _choreoPaths[i],
-              fieldImage: widget.fieldImage,
-              undoStack: widget.undoStack,
-              shortcuts: widget.shortcuts,
-              simulatePath: widget.simulatePath,
-            ),
-          ),
-        );
-      },
+      onOpened: () => _openTab(WorkspaceTabKind.choreoPath, _choreoPaths[i]),
     );
 
     return LayoutBuilder(builder: (context, constraints) {
@@ -1005,78 +422,666 @@ class _ProjectPageState extends State<ProjectPage> {
     });
   }
 
-  void _openPath(PathPlannerPath path) async {
-    await Navigator.push(
-      this.context,
-      MaterialPageRoute(
-        builder: (context) => PathEditorPage(
+  void _openPath(PathPlannerPath path) => _openTab(WorkspaceTabKind.path, path);
+
+  /// Called whenever a path is edited: keeps linked waypoints in sync across all paths
+  void _onPathEdited(PathPlannerPath path) {
+    // Update the linked rotation for the start/end states
+    if (path.waypoints.first.linkedName != null) {
+      Waypoint.linked[path.waypoints.first.linkedName!] =
+          Pose2d(path.waypoints.first.anchor, path.idealStartingState.rotation);
+    }
+    if (path.waypoints.last.linkedName != null) {
+      Waypoint.linked[path.waypoints.last.linkedName!] =
+          Pose2d(path.waypoints.last.anchor, path.goalEndState.rotation);
+    }
+
+    // Make sure all paths with linked waypoints are updated
+    for (PathPlannerPath p in _paths) {
+      bool changed = false;
+
+      for (int i = 0; i < p.waypoints.length; i++) {
+        Waypoint w = p.waypoints[i];
+        if (w.linkedName != null &&
+            Waypoint.linked.containsKey(w.linkedName!)) {
+          Pose2d link = Waypoint.linked[w.linkedName!]!;
+
+          if (link.translation.getDistance(w.anchor) >= 0.01) {
+            w.move(link.translation.x, link.translation.y);
+            changed = true;
+          }
+
+          if (i == 0 &&
+              (link.rotation - p.idealStartingState.rotation).degrees.abs() >
+                  0.01) {
+            p.idealStartingState.rotation = link.rotation;
+            changed = true;
+          } else if (i == p.waypoints.length - 1 &&
+              (link.rotation - p.goalEndState.rotation).degrees.abs() > 0.01) {
+            p.goalEndState.rotation = link.rotation;
+            changed = true;
+          }
+        }
+      }
+
+      if (changed) {
+        p.generateAndSavePath();
+
+        if (widget.hotReload) {
+          widget.telemetry?.hotReloadPath(p);
+        }
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Tabs
+  // ---------------------------------------------------------------------------
+
+  WorkspaceTab? get _currentTab =>
+      (_activeTab == 0 || _activeTab > _tabs.length)
+          ? null
+          : _tabs[_activeTab - 1];
+
+  /// Opens the item in a tab, or switches to its tab if it is already open
+  void _openTab(WorkspaceTabKind kind, Object item) {
+    setState(() {
+      var tab = _tabs.firstWhereOrNull((t) => t.matches(kind, item));
+      if (tab == null) {
+        tab = WorkspaceTab(kind, item);
+        _tabs.add(tab);
+      }
+      _activate(_tabs.indexOf(tab) + 1);
+    });
+  }
+
+  /// Switch to a tab, remembering where we came from. Call inside setState.
+  void _activate(int index) {
+    if (index == _activeTab) return;
+
+    final previous = _currentTab;
+    if (_tabHistory.isEmpty || !identical(_tabHistory.last, previous)) {
+      _tabHistory.add(previous);
+      if (_tabHistory.length > 30) _tabHistory.removeAt(0);
+    }
+    _activeTab = index;
+    _refreshOrderIfOverview();
+  }
+
+  /// Switch straight to a tab without adding to the history. Call inside setState.
+  void _switchTo(WorkspaceTab? target) {
+    _activeTab = target == null ? 0 : _tabs.indexOf(target) + 1;
+    _refreshOrderIfOverview();
+  }
+
+  /// Edited items move to the top of "recent" sorting, so refresh when returning to the overview
+  void _refreshOrderIfOverview() {
+    if (_activeTab == 0) {
+      _sortPaths(_pathSortValue);
+      _sortAutos(_autoSortValue);
+    }
+  }
+
+  /// Closes a tab. Call inside setState (or during build).
+  void _closeTab(WorkspaceTab tab) {
+    final idx = _tabs.indexOf(tab);
+    if (idx < 0) return;
+
+    final wasActive = _activeTab == idx + 1;
+    tab.undoStack.clearHistory();
+    _tabs.removeAt(idx);
+    _tabHistory.removeWhere((t) => identical(t, tab));
+
+    if (wasActive) {
+      // Go back to the tab the user was on before, or the overview
+      final target = _tabHistory.isNotEmpty ? _tabHistory.removeLast() : null;
+      _switchTo(target);
+    } else if (_activeTab > idx + 1) {
+      _activeTab--;
+    }
+  }
+
+  void _closeOtherTabs(int keepIndex) {
+    setState(() {
+      final keep = _tabs[keepIndex - 1];
+      for (final tab in List.of(_tabs)) {
+        if (!identical(tab, keep)) _closeTab(tab);
+      }
+      _switchTo(keep);
+    });
+  }
+
+  void _closeAllTabs() {
+    setState(() {
+      for (final tab in List.of(_tabs)) {
+        _closeTab(tab);
+      }
+      _activeTab = 0;
+      _refreshOrderIfOverview();
+    });
+  }
+
+  Object? _findItem(WorkspaceTabKind kind, String name) {
+    switch (kind) {
+      case WorkspaceTabKind.path:
+        return _paths.firstWhereOrNull((p) => p.name == name);
+      case WorkspaceTabKind.auto:
+        return _autos.firstWhereOrNull((a) => a.name == name);
+      case WorkspaceTabKind.choreoPath:
+        return _choreoPaths.firstWhereOrNull((p) => p.name == name);
+    }
+  }
+
+  bool _itemExists(WorkspaceTab tab) {
+    switch (tab.kind) {
+      case WorkspaceTabKind.path:
+        return _paths.any((p) => identical(p, tab.item));
+      case WorkspaceTabKind.auto:
+        return _autos.any((a) => identical(a, tab.item));
+      case WorkspaceTabKind.choreoPath:
+        return _choreoPaths.any((p) => identical(p, tab.item));
+    }
+  }
+
+  /// After the files are reloaded from disk the objects are new, so point each tab at the new
+  /// object with the same name. Tabs whose file is gone are closed.
+  void _retargetTabs() {
+    for (final tab in List.of(_tabs)) {
+      final found = _findItem(tab.kind, tab.name);
+      if (found == null) {
+        _closeTab(tab);
+      } else {
+        tab.item = found;
+      }
+    }
+  }
+
+  /// Close tabs whose path or auto was deleted
+  void _pruneTabs() {
+    for (final tab in List.of(_tabs)) {
+      if (!_itemExists(tab)) {
+        _closeTab(tab);
+      }
+    }
+  }
+
+  void _openPathByName(String name) {
+    final path = _paths.firstWhereOrNull((p) => p.name == name);
+    if (path != null) _openPath(path);
+  }
+
+  /// Mouse "back" button: go to the tab we were on before. Returns true if handled.
+  bool _goBackOneTab() {
+    if (!mounted || _activeTab == 0) return false;
+
+    setState(() {
+      WorkspaceTab? target;
+      while (_tabHistory.isNotEmpty) {
+        final candidate = _tabHistory.removeLast();
+        if (candidate == null || _tabs.contains(candidate)) {
+          target = candidate;
+          break;
+        }
+      }
+      _switchTo(target);
+    });
+    return true;
+  }
+
+  /// Ctrl+W closes the current tab, Ctrl+Tab / Ctrl+Shift+Tab switch between tabs
+  bool _onTabKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent || !mounted) return false;
+    if (!(ModalRoute.of(this.context)?.isCurrent ?? true)) return false;
+
+    final keyboard = HardwareKeyboard.instance;
+    final modifier =
+        Platform.isMacOS ? keyboard.isMetaPressed : keyboard.isControlPressed;
+    if (!modifier) return false;
+
+    if (event.physicalKey == PhysicalKeyboardKey.keyB) {
+      _setExplorerVisible(!_explorerVisible);
+      return true;
+    }
+
+    if (_tabs.isEmpty) return false;
+
+    if (event.physicalKey == PhysicalKeyboardKey.keyW) {
+      final tab = _currentTab;
+      if (tab == null) return false;
+      setState(() => _closeTab(tab));
+      return true;
+    }
+
+    if (event.physicalKey == PhysicalKeyboardKey.tab) {
+      final count = _tabs.length + 1;
+      final next = keyboard.isShiftPressed
+          ? (_activeTab - 1 + count) % count
+          : (_activeTab + 1) % count;
+      setState(() => _activate(next));
+      return true;
+    }
+
+    return false;
+  }
+
+  void _setExplorerVisible(bool visible) {
+    setState(() => _explorerVisible = visible);
+    widget.prefs.setBool(PrefsKeys.explorerVisible, visible);
+  }
+
+  void _createNewPath({String? folder}) {
+    final names = _paths.map((p) => p.name).toSet();
+    String pathName = 'New Path';
+    while (names.contains(pathName)) {
+      pathName = 'New $pathName';
+    }
+
+    final path = PathPlannerPath.defaultPath(
+      pathDir: _pathsDirectory.path,
+      name: pathName,
+      fs: fs,
+      folder: folder,
+      constraints: _getDefaultConstraints(),
+    );
+    // Write the file right away, not only after the first edit
+    path.generateAndSavePath();
+    setState(() {
+      _paths.add(path);
+      _sortPaths(_pathSortValue);
+    });
+    // Open it straight away, where its name can be changed
+    _openPath(path);
+  }
+
+  void _createNewAutoIn({String? folder, bool choreo = false}) {
+    final names = _autos.map((a) => a.name).toSet();
+    String autoName = 'New Auto';
+    while (names.contains(autoName)) {
+      autoName = 'New $autoName';
+    }
+
+    final auto = PathPlannerAuto.defaultAuto(
+      autoDir: _autosDirectory.path,
+      name: autoName,
+      fs: fs,
+      folder: folder,
+      choreoAuto: choreo,
+    );
+    auto.saveFile();
+    setState(() {
+      _autos.add(auto);
+      _sortAutos(_autoSortValue);
+    });
+    _openTab(WorkspaceTabKind.auto, auto);
+  }
+
+  Widget _buildExplorer() {
+    return ProjectExplorer(
+      key: const ValueKey('explorer'),
+      paths: [
+        for (final p in _paths)
+          ExplorerItem(WorkspaceTabKind.path, p, p.name, p.folder),
+      ],
+      pathFolders: _pathFolders,
+      autos: [
+        for (final a in _autos)
+          ExplorerItem(WorkspaceTabKind.auto, a, a.name, a.folder),
+      ],
+      autoFolders: _autoFolders,
+      choreoPaths: [
+        for (final c in _choreoPaths)
+          ExplorerItem(WorkspaceTabKind.choreoPath, c, c.name, null),
+      ],
+      activeItem: _currentTab?.item,
+      isOpen: (item) => _tabs.any((t) => identical(t.item, item)),
+      onOpen: _openTab,
+      onNewPath: (folder) => _createNewPath(folder: folder),
+      onNewAuto: (folder) => _createNewAutoIn(folder: folder),
+      onHide: () => _setExplorerVisible(false),
+    );
+  }
+
+  Widget _buildWorkspace(Widget projectView) {
+    _pruneTabs();
+
+    final main = Column(
+      // Make the tab strip and editors span the full width instead of centering
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        WorkspaceTabBar(
+          tabs: _tabs,
+          activeIndex: _activeTab,
+          leading: _explorerVisible
+              ? null
+              : Tooltip(
+                  message: 'Show explorer (Ctrl+B)',
+                  child: InkResponse(
+                    onTap: () => _setExplorerVisible(true),
+                    radius: 18,
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 12),
+                      child: Icon(Icons.view_sidebar_outlined, size: 20),
+                    ),
+                  ),
+                ),
+          onSelected: (i) => setState(() => _activate(i)),
+          onClosed: (i) => setState(() => _closeTab(_tabs[i - 1])),
+          onCloseOthers: _closeOtherTabs,
+          onCloseAll: _closeAllTabs,
+        ),
+        Expanded(
+          key: const ValueKey('workspace'),
+          child: IndexedStack(
+            index: _activeTab,
+            children: [
+              KeyedSubtree(
+                key: const ValueKey('project-overview'),
+                child: TickerMode(
+                  enabled: _activeTab == 0,
+                  child: projectView,
+                ),
+              ),
+              for (int i = 0; i < _tabs.length; i++)
+                KeyedSubtree(
+                  key: _tabs[i].key,
+                  // Hidden editors keep their state but stop animating
+                  child: TickerMode(
+                    enabled: _activeTab == i + 1,
+                    child: _buildTabEditor(_tabs[i], _activeTab == i + 1),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    final colorScheme = Theme.of(this.context).colorScheme;
+
+    return Row(
+      children: [
+        if (_explorerVisible)
+          SizedBox(
+            key: const ValueKey('explorer-box'),
+            width: _explorerWidth,
+            child: _buildExplorer(),
+          ),
+        if (_explorerVisible)
+          MouseRegion(
+            key: const ValueKey('explorer-resize'),
+            cursor: SystemMouseCursors.resizeColumn,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragUpdate: (details) => setState(() {
+                _explorerWidth =
+                    (_explorerWidth + details.delta.dx).clamp(180.0, 480.0);
+              }),
+              onHorizontalDragEnd: (_) => widget.prefs
+                  .setDouble(PrefsKeys.explorerWidth, _explorerWidth),
+              child: Container(
+                width: 5,
+                color: Colors.transparent,
+                child: Center(
+                  child: Container(width: 1, color: colorScheme.outlineVariant),
+                ),
+              ),
+            ),
+          ),
+        Expanded(key: const ValueKey('main-area'), child: main),
+      ],
+    );
+  }
+
+  Widget _buildTabEditor(WorkspaceTab tab, bool isActive) {
+    switch (tab.kind) {
+      case WorkspaceTabKind.path:
+        final path = tab.item as PathPlannerPath;
+        return PathEditorPage(
           prefs: widget.prefs,
           path: path,
+          usedByAutos: [
+            for (PathPlannerAuto auto in _autos)
+              if (auto.getAllPathNames().contains(path.name)) auto.name,
+          ],
           fieldImage: widget.fieldImage,
-          undoStack: widget.undoStack,
-          onRenamed: (value) => _renamePath(path, value, context),
+          undoStack: tab.undoStack,
+          onRenamed: (value) => _renamePath(path, value, this.context),
           shortcuts: widget.shortcuts,
           telemetry: widget.telemetry,
           hotReload: widget.hotReload,
           simulatePath: widget.simulatePath,
-          onPathChanged: () {
-            // Update the linked rotation for the start/end states
-            if (path.waypoints.first.linkedName != null) {
-              Waypoint.linked[path.waypoints.first.linkedName!] = Pose2d(
-                  path.waypoints.first.anchor,
-                  path.idealStartingState.rotation);
-            }
-            if (path.waypoints.last.linkedName != null) {
-              Waypoint.linked[path.waypoints.last.linkedName!] = Pose2d(
-                  path.waypoints.last.anchor, path.goalEndState.rotation);
+          embedded: true,
+          isActive: isActive,
+          onPathChanged: () => _onPathEdited(path),
+        );
+      case WorkspaceTabKind.auto:
+        final auto = tab.item as PathPlannerAuto;
+        return AutoEditorPage(
+          prefs: widget.prefs,
+          auto: auto,
+          allPaths: _paths,
+          allChoreoPaths: _choreoPaths,
+          undoStack: tab.undoStack,
+          allPathNames: auto.choreoAuto
+              ? _choreoPaths.map((e) => e.name).toList()
+              : _paths.map((e) => e.name).toList(),
+          fieldImage: widget.fieldImage,
+          onRenamed: (value) =>
+              _renameAuto(_autos.indexOf(auto), value, this.context),
+          shortcuts: widget.shortcuts,
+          telemetry: widget.telemetry,
+          hotReload: widget.hotReload,
+          embedded: true,
+          isActive: isActive,
+          onEditPath: _openPathByName,
+        );
+      case WorkspaceTabKind.choreoPath:
+        return ChoreoPathEditorPage(
+          prefs: widget.prefs,
+          path: tab.item as ChoreoPath,
+          fieldImage: widget.fieldImage,
+          undoStack: tab.undoStack,
+          shortcuts: widget.shortcuts,
+          simulatePath: widget.simulatePath,
+          embedded: true,
+          isActive: isActive,
+        );
+    }
+  }
+
+  String _projectName() {
+    // .../<project>/src/main/deploy/pathplanner or .../<project>/deploy/pathplanner
+    final parts = widget.pathplannerDirectory.path
+        .split(RegExp(r'[\\/]'))
+        .where((p) => p.isNotEmpty)
+        .toList();
+    final deployIdx = parts.lastIndexOf('deploy');
+    if (deployIdx > 0) {
+      if (deployIdx >= 3 &&
+          parts[deployIdx - 1] == 'main' &&
+          parts[deployIdx - 2] == 'src') {
+        return parts[deployIdx - 3];
+      }
+      return parts[deployIdx - 1];
+    }
+    return parts.isEmpty ? 'Project' : parts.last;
+  }
+
+  void _showManagementDialog() {
+    showDialog(
+      context: this.context,
+      builder: (BuildContext context) => ManagementDialog(
+        onEventRenamed: (String oldName, String newName) {
+          setState(() {
+            for (PathPlannerPath path in _paths) {
+              for (EventMarker m in path.eventMarkers) {
+                if (m.command != null) {
+                  _replaceNamedCommand(oldName, newName, m.command!);
+                }
+                if (m.name == oldName) {
+                  m.name = newName;
+                }
+              }
+              path.generateAndSavePath();
             }
 
-            // Make sure all paths with linked waypoints are updated
-            for (PathPlannerPath p in _paths) {
+            for (PathPlannerAuto auto in _autos) {
+              for (Command cmd in auto.sequence.commands) {
+                _replaceNamedCommand(oldName, newName, cmd);
+              }
+              auto.saveFile();
+            }
+          });
+        },
+        onEventDeleted: (String name) {
+          setState(() {
+            for (PathPlannerPath path in _paths) {
+              for (EventMarker m in path.eventMarkers) {
+                if (m.command != null) {
+                  _replaceNamedCommand(name, null, m.command!);
+                }
+                if (m.name == name) {
+                  m.name = '';
+                }
+              }
+              path.generateAndSavePath();
+            }
+
+            for (PathPlannerAuto auto in _autos) {
+              for (Command cmd in auto.sequence.commands) {
+                _replaceNamedCommand(name, null, cmd);
+              }
+              auto.saveFile();
+            }
+          });
+        },
+        onLinkedRenamed: (String oldName, String newName) {
+          setState(() {
+            Pose2d? pose = Waypoint.linked.remove(oldName);
+
+            if (pose != null) {
+              Waypoint.linked[newName] = pose;
+
+              for (PathPlannerPath path in _paths) {
+                bool changed = false;
+
+                for (Waypoint w in path.waypoints) {
+                  if (w.linkedName == oldName) {
+                    w.linkedName = newName;
+                    changed = true;
+                  }
+                }
+
+                if (changed) {
+                  path.generateAndSavePath();
+                }
+              }
+            }
+          });
+        },
+        onLinkedDeleted: (String name) {
+          setState(() {
+            Waypoint.linked.remove(name);
+
+            for (PathPlannerPath path in _paths) {
               bool changed = false;
 
-              for (int i = 0; i < p.waypoints.length; i++) {
-                Waypoint w = p.waypoints[i];
-                if (w.linkedName != null &&
-                    Waypoint.linked.containsKey(w.linkedName!)) {
-                  Pose2d link = Waypoint.linked[w.linkedName!]!;
-
-                  if (link.translation.getDistance(w.anchor) >= 0.01) {
-                    w.move(link.translation.x, link.translation.y);
-                    changed = true;
-                  }
-
-                  if (i == 0 &&
-                      (link.rotation - p.idealStartingState.rotation)
-                              .degrees
-                              .abs() >
-                          0.01) {
-                    p.idealStartingState.rotation = link.rotation;
-                    changed = true;
-                  } else if (i == p.waypoints.length - 1 &&
-                      (link.rotation - p.goalEndState.rotation).degrees.abs() >
-                          0.01) {
-                    p.goalEndState.rotation = link.rotation;
-                    changed = true;
-                  }
+              for (Waypoint w in path.waypoints) {
+                if (w.linkedName == name) {
+                  w.linkedName = null;
+                  changed = true;
                 }
               }
 
               if (changed) {
-                p.generateAndSavePath();
-
-                if (widget.hotReload) {
-                  widget.telemetry?.hotReloadPath(p);
-                }
+                path.generateAndSavePath();
               }
             }
-          },
-        ),
+          });
+        },
       ),
     );
+  }
 
+  String? _onNewFolder(bool isPaths, String name) {
+    final folders = isPaths ? _pathFolders : _autoFolders;
+    if (folders.contains(name)) {
+      return 'A folder named "$name" already exists';
+    }
     setState(() {
-      _sortPaths(_pathSortValue);
+      folders.add(name);
+      isPaths ? _sortPaths(_pathSortValue) : _sortAutos(_autoSortValue);
+    });
+    widget.prefs.setStringList(
+        isPaths ? PrefsKeys.pathFolders : PrefsKeys.autoFolders, folders);
+    widget.onFoldersChanged?.call();
+    return null;
+  }
+
+  String? _onRenameFolder(bool isPaths, String oldName, String newName) {
+    final folders = isPaths ? _pathFolders : _autoFolders;
+    if (folders.contains(newName)) {
+      return 'A folder named "$newName" already exists';
+    }
+    setState(() {
+      if (isPaths) {
+        for (final path in _paths) {
+          if (path.folder == oldName) {
+            path.folder = newName;
+            path.generateAndSavePath();
+          }
+        }
+      } else {
+        for (final auto in _autos) {
+          if (auto.folder == oldName) {
+            auto.folder = newName;
+            auto.saveFile();
+          }
+        }
+      }
+      folders[folders.indexOf(oldName)] = newName;
+    });
+    widget.prefs.setStringList(
+        isPaths ? PrefsKeys.pathFolders : PrefsKeys.autoFolders, folders);
+    widget.onFoldersChanged?.call();
+    return null;
+  }
+
+  /// Deleting a folder keeps what is inside it: the items move back to the main list
+  void _onDeleteFolder(bool isPaths, String name) {
+    final folders = isPaths ? _pathFolders : _autoFolders;
+    setState(() {
+      if (isPaths) {
+        for (final path in _paths) {
+          if (path.folder == name) {
+            path.folder = null;
+            path.generateAndSavePath();
+          }
+        }
+      } else {
+        for (final auto in _autos) {
+          if (auto.folder == name) {
+            auto.folder = null;
+            auto.saveFile();
+          }
+        }
+      }
+      folders.remove(name);
+    });
+    widget.prefs.setStringList(
+        isPaths ? PrefsKeys.pathFolders : PrefsKeys.autoFolders, folders);
+    widget.onFoldersChanged?.call();
+  }
+
+  void _onMoveToFolder(Object item, String? folder) {
+    setState(() {
+      if (item is PathPlannerPath) {
+        item.folder = folder;
+        item.generateAndSavePath();
+      } else if (item is PathPlannerAuto) {
+        item.folder = folder;
+        item.saveFile();
+      }
     });
   }
 
@@ -1114,324 +1119,6 @@ class _ProjectPageState extends State<ProjectPage> {
         _sortPaths(_pathSortValue);
       });
     }
-  }
-
-  int _getCrossAxisCountForWeight(double weight) {
-    if (weight < 0.4) {
-      return 1;
-    } else if (weight < 0.6) {
-      return 2;
-    } else {
-      return 3;
-    }
-  }
-
-  Widget _buildAutosGrid(BuildContext context) {
-    ColorScheme colorScheme = Theme.of(context).colorScheme;
-
-    return Padding(
-      padding: const EdgeInsets.only(right: 8.0, top: 8.0),
-      child: Card(
-        elevation: 0.0,
-        margin: const EdgeInsets.all(0),
-        color: colorScheme.surface,
-        child: Padding(
-          padding: const EdgeInsets.all(8.0),
-          child: Column(
-            children: [
-              const SizedBox(height: 8),
-              _buildOptionsRow(
-                sortValue: _autoSortValue,
-                viewValue: _autosCompact,
-                onSortChanged: (value) {
-                  widget.prefs.setString(PrefsKeys.autoSortOption, value);
-                  setState(() {
-                    _autoSortValue = value;
-                    _sortAutos(_autoSortValue);
-                  });
-                },
-                onViewChanged: (value) {
-                  widget.prefs.setBool(PrefsKeys.autosCompactView, value);
-                  setState(() {
-                    _autosCompact = value;
-                  });
-                },
-                onSearchChanged: (value) {
-                  setState(() {
-                    _autoSearchQuery = value;
-                  });
-                },
-                searchController: _autoSearchController,
-                onAddFolder: () {
-                  String folderName = 'New Folder';
-                  while (_autoFolders.contains(folderName)) {
-                    folderName = 'New $folderName';
-                  }
-
-                  setState(() {
-                    _autoFolders.add(folderName);
-                    _sortAutos(_autoSortValue);
-                  });
-                  widget.prefs
-                      .setStringList(PrefsKeys.autoFolders, _autoFolders);
-                  widget.onFoldersChanged?.call();
-                },
-                onAddItem: () {
-                  if (_choreoPaths.isNotEmpty) {
-                    final RenderBox renderBox = _addAutoKey.currentContext
-                        ?.findRenderObject() as RenderBox;
-                    final Size size = renderBox.size;
-                    final Offset offset = renderBox.localToGlobal(Offset.zero);
-
-                    showMenu(
-                      context: context,
-                      position: RelativeRect.fromLTRB(
-                        offset.dx,
-                        offset.dy + size.height,
-                        offset.dx + size.width,
-                        offset.dy + size.height,
-                      ),
-                      items: [
-                        PopupMenuItem(
-                          child: const Text('New PathPlanner Auto'),
-                          onTap: () => _createNewAuto(),
-                        ),
-                        PopupMenuItem(
-                          child: const Text('New Choreo Auto'),
-                          onTap: () => _createNewAuto(choreo: true),
-                        ),
-                      ],
-                    );
-                  } else {
-                    _createNewAuto();
-                  }
-                },
-                isPathsView: false,
-              ),
-              Expanded(
-                child: ListView(
-                  shrinkWrap: true,
-                  children: [
-                    ConditionalWidget(
-                      condition: _autoFolder == null,
-                      falseChild: GridView.count(
-                        crossAxisCount: _autosGridCount,
-                        childAspectRatio: 5.5,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: [
-                          DragTarget<PathPlannerAuto>(
-                            onAcceptWithDetails: (details) {
-                              setState(() {
-                                details.data.folder = null;
-                                details.data.saveFile();
-                              });
-                            },
-                            builder: (context, candidates, rejects) {
-                              ColorScheme colorScheme =
-                                  Theme.of(context).colorScheme;
-                              return Card(
-                                elevation: 2,
-                                color: candidates.isNotEmpty
-                                    ? colorScheme.primary
-                                    : colorScheme.surface,
-                                surfaceTintColor: colorScheme.surfaceTint,
-                                child: InkWell(
-                                  borderRadius: BorderRadius.circular(12),
-                                  onTap: () {
-                                    setState(() {
-                                      _autoFolder = null;
-                                    });
-                                  },
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                        horizontal: 8.0),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.drive_file_move_rtl_outlined,
-                                          color: candidates.isNotEmpty
-                                              ? colorScheme.onPrimary
-                                              : null,
-                                        ),
-                                        const SizedBox(width: 12),
-                                        Expanded(
-                                          child: FittedBox(
-                                            fit: BoxFit.scaleDown,
-                                            alignment: Alignment.centerLeft,
-                                            child: Text(
-                                              'Root Folder',
-                                              style: TextStyle(
-                                                fontSize: 20,
-                                                color: candidates.isNotEmpty
-                                                    ? colorScheme.onPrimary
-                                                    : null,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                      trueChild: GridView.count(
-                        crossAxisCount: _autosGridCount,
-                        childAspectRatio: 5.5,
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        children: [
-                          for (int i = 0; i < _autoFolders.length; i++)
-                            DragTarget<PathPlannerAuto>(
-                              onAcceptWithDetails: (details) {
-                                setState(() {
-                                  details.data.folder = _autoFolders[i];
-                                  details.data.saveFile();
-                                });
-                              },
-                              builder: (context, candidates, rejects) {
-                                ColorScheme colorScheme =
-                                    Theme.of(context).colorScheme;
-                                return Card(
-                                  elevation: 2,
-                                  color: candidates.isNotEmpty
-                                      ? colorScheme.primary
-                                      : colorScheme.surface,
-                                  surfaceTintColor: colorScheme.surfaceTint,
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(12),
-                                    onTap: () {
-                                      setState(() {
-                                        _autoFolder = _autoFolders[i];
-                                      });
-                                    },
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                          horizontal: 8.0),
-                                      child: Row(
-                                        children: [
-                                          Icon(
-                                            Icons.folder_outlined,
-                                            color: candidates.isNotEmpty
-                                                ? colorScheme.onPrimary
-                                                : null,
-                                          ),
-                                          Expanded(
-                                            child: FittedBox(
-                                              fit: BoxFit.scaleDown,
-                                              alignment: Alignment.centerLeft,
-                                              child: RenamableTitle(
-                                                title: _autoFolders[i],
-                                                textStyle: TextStyle(
-                                                  fontSize: 20,
-                                                  color: candidates.isNotEmpty
-                                                      ? colorScheme.onPrimary
-                                                      : null,
-                                                ),
-                                                onRename: (newName) {
-                                                  if (newName !=
-                                                      _autoFolders[i]) {
-                                                    if (_autoFolders
-                                                        .contains(newName)) {
-                                                      showDialog(
-                                                          context: context,
-                                                          builder: (BuildContext
-                                                              context) {
-                                                            ColorScheme
-                                                                colorScheme =
-                                                                Theme.of(
-                                                                        context)
-                                                                    .colorScheme;
-                                                            return AlertDialog(
-                                                              backgroundColor:
-                                                                  colorScheme
-                                                                      .surface,
-                                                              surfaceTintColor:
-                                                                  colorScheme
-                                                                      .surfaceTint,
-                                                              title: const Text(
-                                                                  'Unable to Rename'),
-                                                              content: Text(
-                                                                  'The folder "$newName" already exists'),
-                                                              actions: [
-                                                                TextButton(
-                                                                  onPressed:
-                                                                      Navigator.of(
-                                                                              context)
-                                                                          .pop,
-                                                                  child:
-                                                                      const Text(
-                                                                          'OK'),
-                                                                ),
-                                                              ],
-                                                            );
-                                                          });
-                                                    } else {
-                                                      setState(() {
-                                                        for (PathPlannerAuto auto
-                                                            in _autos) {
-                                                          if (auto.folder ==
-                                                              _autoFolders[i]) {
-                                                            auto.folder =
-                                                                newName;
-                                                            auto.saveFile();
-                                                          }
-                                                        }
-                                                        _autoFolders[i] =
-                                                            newName;
-                                                      });
-                                                      widget.prefs
-                                                          .setStringList(
-                                                              PrefsKeys
-                                                                  .autoFolders,
-                                                              _autoFolders);
-                                                      widget.onFoldersChanged
-                                                          ?.call();
-                                                    }
-                                                  }
-                                                },
-                                              ),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (_autoFolders.isNotEmpty) const SizedBox(height: 8),
-                    GridView.count(
-                      crossAxisCount:
-                          _autosCompact ? _autosGridCount + 1 : _autosGridCount,
-                      childAspectRatio: _autosCompact ? 2.5 : 1.55,
-                      physics: const NeverScrollableScrollPhysics(),
-                      shrinkWrap: true,
-                      children: [
-                        for (int i = 0; i < _autos.length; i++)
-                          if (_autos[i].folder == _autoFolder &&
-                              _autos[i]
-                                  .name
-                                  .toLowerCase()
-                                  .contains(_autoSearchQuery.toLowerCase()))
-                            _buildAutoCard(i, context),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 
   Widget _buildAutoCard(int i, BuildContext context) {
@@ -1483,39 +1170,7 @@ class _ProjectPageState extends State<ProjectPage> {
         });
       },
       onRenamed: (value) => _renameAuto(i, value, context),
-      onOpened: () async {
-        String? pathNameToOpen = await Navigator.push<String?>(
-          context,
-          MaterialPageRoute(
-            builder: (context) => AutoEditorPage(
-              prefs: widget.prefs,
-              auto: _autos[i],
-              allPaths: _paths,
-              allChoreoPaths: _choreoPaths,
-              undoStack: widget.undoStack,
-              allPathNames: _autos[i].choreoAuto
-                  ? _choreoPaths.map((e) => e.name).toList()
-                  : _paths.map((e) => e.name).toList(),
-              fieldImage: widget.fieldImage,
-              onRenamed: (value) => _renameAuto(i, value, context),
-              shortcuts: widget.shortcuts,
-              telemetry: widget.telemetry,
-              hotReload: widget.hotReload,
-            ),
-          ),
-        );
-        setState(() {
-          _sortAutos(_autoSortValue);
-        });
-
-        if (pathNameToOpen != null) {
-          final pathToOpen =
-              _paths.firstWhereOrNull((p) => p.name == pathNameToOpen);
-          if (pathToOpen != null) {
-            _openPath(pathToOpen);
-          }
-        }
-      },
+      onOpened: () => _openTab(WorkspaceTabKind.auto, _autos[i]),
       warningMessage: warningMessage,
     );
 
@@ -1534,278 +1189,6 @@ class _ProjectPageState extends State<ProjectPage> {
         child: autoCard,
       );
     });
-  }
-
-  Widget _buildOptionsRow({
-    required String sortValue,
-    required bool viewValue,
-    required ValueChanged<String> onSortChanged,
-    required ValueChanged<bool> onViewChanged,
-    required ValueChanged<String> onSearchChanged,
-    required TextEditingController searchController,
-    required VoidCallback onAddFolder,
-    required VoidCallback onAddItem,
-    required bool isPathsView,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 6.0),
-      child: Column(children: [
-        Row(
-          children: [
-            _buildViewButton(
-              viewValue: viewValue,
-              onViewChanged: onViewChanged,
-            ),
-            _buildSortButton(
-              sortValue: sortValue,
-              onSortChanged: onSortChanged,
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _buildSearchBar(
-                isPathsView: isPathsView,
-                onChanged: onSearchChanged,
-                controller: searchController,
-              ),
-            ),
-            const SizedBox(width: 14),
-            _buildFolderButton(
-              isPathsView: isPathsView,
-              onAddFolder: onAddFolder,
-              onDeleteFolder: () {
-                showDialog(
-                  context: this.context,
-                  builder: (context) {
-                    ColorScheme colorScheme = Theme.of(context).colorScheme;
-                    return AlertDialog(
-                      backgroundColor: colorScheme.surface,
-                      surfaceTintColor: colorScheme.surfaceTint,
-                      title: const Text('Delete Folder'),
-                      content: SizedBox(
-                        width: 400,
-                        child: Text(
-                          'Are you sure you want to delete the folder "${isPathsView ? _pathFolder : _autoFolder}"?\n\nThis will also delete all ${isPathsView ? "paths" : "autos"} within the folder. This cannot be undone.',
-                        ),
-                      ),
-                      actions: [
-                        TextButton(
-                          onPressed: Navigator.of(context).pop,
-                          child: const Text('CANCEL'),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            Navigator.of(context).pop();
-
-                            if (isPathsView) {
-                              for (int p = 0; p < _paths.length; p++) {
-                                if (_paths[p].folder == _pathFolder) {
-                                  _paths[p].deletePath();
-                                }
-                              }
-
-                              setState(() {
-                                _paths.removeWhere(
-                                    (path) => path.folder == _pathFolder);
-                                _pathFolders.remove(_pathFolder);
-                                _pathFolder = null;
-                              });
-                              widget.prefs.setStringList(
-                                  PrefsKeys.pathFolders, _pathFolders);
-                            } else {
-                              for (int a = 0; a < _autos.length; a++) {
-                                if (_autos[a].folder == _autoFolder) {
-                                  _autos[a].delete();
-                                }
-                              }
-
-                              setState(() {
-                                _autos.removeWhere(
-                                    (auto) => auto.folder == _autoFolder);
-                                _autoFolders.remove(_autoFolder);
-                                _autoFolder = null;
-                              });
-                              widget.prefs.setStringList(
-                                  PrefsKeys.autoFolders, _autoFolders);
-                            }
-                            widget.onFoldersChanged?.call();
-                          },
-                          child: const Text('DELETE'),
-                        ),
-                      ],
-                    );
-                  },
-                );
-              },
-            ),
-            const SizedBox(width: 8),
-            _buildAddButton(
-              isPathsView: isPathsView,
-              onAddItem: onAddItem,
-            ),
-            const SizedBox(width: 8),
-          ],
-        ),
-        const SizedBox(height: 10),
-      ]),
-    );
-  }
-
-  Widget _buildViewButton({
-    required bool viewValue,
-    required ValueChanged<bool> onViewChanged,
-  }) {
-    return PopupMenuButton<bool>(
-      initialValue: viewValue,
-      tooltip: 'View options',
-      icon: Icon(viewValue ? Icons.view_list_rounded : Icons.grid_view_rounded),
-      itemBuilder: (context) => const [
-        PopupMenuItem(value: false, child: Text('Default')),
-        PopupMenuItem(value: true, child: Text('Compact')),
-      ],
-      onSelected: onViewChanged,
-    );
-  }
-
-  Widget _buildSortButton({
-    required String sortValue,
-    required ValueChanged<String> onSortChanged,
-  }) {
-    return PopupMenuButton<String>(
-      initialValue: sortValue,
-      tooltip: 'Sort options',
-      icon: const Icon(Icons.sort_rounded),
-      itemBuilder: (context) => _sortOptions(),
-      onSelected: onSortChanged,
-    );
-  }
-
-  Widget _buildFolderButton({
-    required bool isPathsView,
-    required VoidCallback onAddFolder,
-    required VoidCallback onDeleteFolder,
-  }) {
-    final bool isRootFolder =
-        isPathsView ? _pathFolder == null : _autoFolder == null;
-
-    return IconButton.filledTonal(
-      icon: Icon(isRootFolder
-          ? Icons.create_new_folder_outlined
-          : Icons.delete_forever_rounded),
-      tooltip: isRootFolder
-          ? 'Add new folder'
-          : isPathsView
-              ? 'Delete path folder'
-              : 'Delete auto folder',
-      onPressed: () {
-        if (isRootFolder) {
-          onAddFolder();
-        } else {
-          onDeleteFolder();
-        }
-      },
-    );
-  }
-
-  Widget _buildAddButton({
-    required bool isPathsView,
-    required VoidCallback onAddItem,
-  }) {
-    if (!isPathsView) {
-      return Tooltip(
-        message: 'Add new auto',
-        waitDuration: const Duration(seconds: 1),
-        child: IconButton.filled(
-          key: _addAutoKey,
-          onPressed: () {
-            if (_choreoPaths.isNotEmpty) {
-              final RenderBox renderBox =
-                  _addAutoKey.currentContext?.findRenderObject() as RenderBox;
-              final Size size = renderBox.size;
-              final Offset offset = renderBox.localToGlobal(Offset.zero);
-              showMenu(
-                context: this.context,
-                position: RelativeRect.fromLTRB(
-                  offset.dx,
-                  offset.dy + size.height,
-                  offset.dx + size.width,
-                  offset.dy + size.height,
-                ),
-                items: [
-                  PopupMenuItem(
-                    child: const Text('New PathPlanner Auto'),
-                    onTap: () => _createNewAuto(),
-                  ),
-                  PopupMenuItem(
-                    child: const Text('New Choreo Auto'),
-                    onTap: () => _createNewAuto(choreo: true),
-                  ),
-                ],
-              );
-            } else {
-              _createNewAuto();
-            }
-          },
-          icon: const Icon(Icons.add_rounded),
-        ),
-      );
-    } else {
-      return IconButton.filled(
-        tooltip: 'Add new path',
-        icon: const Icon(Icons.add_rounded),
-        onPressed: onAddItem,
-      );
-    }
-  }
-
-  void _createNewAuto({bool choreo = false}) {
-    List<String> autoNames = [];
-    for (PathPlannerAuto auto in _autos) {
-      autoNames.add(auto.name);
-    }
-    String autoName = 'New Auto';
-    while (autoNames.contains(autoName)) {
-      autoName = 'New $autoName';
-    }
-
-    setState(() {
-      _autos.add(PathPlannerAuto.defaultAuto(
-        autoDir: _autosDirectory.path,
-        name: autoName,
-        fs: fs,
-        folder: _autoFolder,
-        choreoAuto: choreo,
-      ));
-      _sortAutos(_autoSortValue);
-    });
-  }
-
-  Widget _buildSearchBar({
-    required bool isPathsView,
-    required ValueChanged<String> onChanged,
-    required TextEditingController controller,
-  }) {
-    return TextField(
-      controller: controller,
-      decoration: InputDecoration(
-        hintText: 'Search for ${isPathsView ? "Paths..." : "Autos..."}',
-        prefixIcon: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16.0),
-          child: Icon(Icons.search_rounded),
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(24),
-        ),
-        contentPadding: const EdgeInsets.symmetric(vertical: 0, horizontal: 16),
-      ),
-      onChanged: (value) {
-        // Debounce the search to avoid freezing
-        Future.delayed(const Duration(milliseconds: 300), () {
-          if (value == controller.text) {
-            onChanged(value);
-          }
-        });
-      },
-    );
   }
 
   List<PathPlannerPath> _getPathsFromNames(List<String> names) {
@@ -1905,23 +1288,6 @@ class _ProjectPageState extends State<ProjectPage> {
       default:
         throw FormatException('Invalid sort value', sortOption);
     }
-  }
-
-  List<PopupMenuItem<String>> _sortOptions() {
-    return const [
-      PopupMenuItem(
-        value: 'recent',
-        child: Text('Recent'),
-      ),
-      PopupMenuItem(
-        value: 'nameAsc',
-        child: Text('Name Ascending'),
-      ),
-      PopupMenuItem(
-        value: 'nameDesc',
-        child: Text('Name Descending'),
-      ),
-    ];
   }
 
   PathConstraints _getDefaultConstraints() {

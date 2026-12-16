@@ -61,7 +61,8 @@ class PathPainterUtil {
       Color color,
       Color outlineColor,
       List<Feature> features,
-      {bool showDetails = false}) {
+      {bool showDetails = false,
+      num? speedMPS}) {
     Offset center =
         PathPainterUtil.pointToPixelOffset(pose.translation, scale, fieldImage);
 
@@ -104,6 +105,9 @@ class PathPainterUtil {
       String coordText =
           '(${pose.x.toStringAsFixed(2)}, ${pose.y.toStringAsFixed(2)})';
       String displayText = '$angleText\n$coordText';
+      if (speedMPS != null) {
+        displayText += '\n${speedMPS.toStringAsFixed(2)} m/s';
+      }
 
       double textSize = min(width, length) * 0.175;
 

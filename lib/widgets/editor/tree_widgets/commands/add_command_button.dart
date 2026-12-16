@@ -48,6 +48,10 @@ class AddCommandButton extends StatelessWidget {
           child: Text('Wait Command'),
         ),
       const PopupMenuItem(
+        value: 'timeout',
+        child: Text('Command with Timeout (stops after N seconds)'),
+      ),
+      const PopupMenuItem(
         value: 'sequential',
         child: Text('Sequential Command Group'),
       ),

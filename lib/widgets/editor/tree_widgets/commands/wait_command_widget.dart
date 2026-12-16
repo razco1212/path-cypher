@@ -10,6 +10,8 @@ class WaitCommandWidget extends StatelessWidget {
   final VoidCallback? onRemoved;
   final ChangeStack undoStack;
   final VoidCallback? onDuplicateCommand;
+  final bool showButtons;
+  final String label;
 
   const WaitCommandWidget({
     super.key,
@@ -18,6 +20,8 @@ class WaitCommandWidget extends StatelessWidget {
     this.onRemoved,
     required this.undoStack,
     this.onDuplicateCommand,
+    this.showButtons = true,
+    this.label = 'Wait Time (S)',
   });
 
   void _updateWaitTime(num newValue) {
@@ -42,11 +46,11 @@ class WaitCommandWidget extends StatelessWidget {
 
     return Row(
       children: [
-        const SizedBox(width: 8),
+        if (showButtons) const SizedBox(width: 8),
         Expanded(
           child: NumberTextField(
             initialValue: command.waitTime,
-            label: 'Wait Time (S)',
+            label: label,
             minValue: 0.0,
             onSubmitted: (value) {
               if (value != null) {
@@ -56,21 +60,23 @@ class WaitCommandWidget extends StatelessWidget {
             arrowKeyIncrement: 0.1,
           ),
         ),
-        const SizedBox(width: 12),
-        DuplicateCommandButton(
-          onPressed: onDuplicateCommand,
-        ),
-        Tooltip(
-          message: 'Remove Command',
-          waitDuration: const Duration(milliseconds: 500),
-          child: IconButton(
-            onPressed: onRemoved,
-            visualDensity: const VisualDensity(
-                horizontal: VisualDensity.minimumDensity,
-                vertical: VisualDensity.minimumDensity),
-            icon: Icon(Icons.delete, color: colorScheme.error),
+        if (showButtons) ...[
+          const SizedBox(width: 12),
+          DuplicateCommandButton(
+            onPressed: onDuplicateCommand,
           ),
-        ),
+          Tooltip(
+            message: 'Remove Command',
+            waitDuration: const Duration(milliseconds: 500),
+            child: IconButton(
+              onPressed: onRemoved,
+              visualDensity: const VisualDensity(
+                  horizontal: VisualDensity.minimumDensity,
+                  vertical: VisualDensity.minimumDensity),
+              icon: Icon(Icons.delete, color: colorScheme.error),
+            ),
+          ),
+        ],
       ],
     );
   }

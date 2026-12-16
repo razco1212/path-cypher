@@ -13,7 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:widgets_to_image/widgets_to_image.dart';
 import 'package:image/image.dart' as img;
 
-typedef GifProgress = ({double progress, Uint8List? bytes});
+typedef GifProgress = ({double progress, Uint8List? bytes, String? error});
 
 class TrajectoryRenderDialog extends StatefulWidget {
   final FieldImage fieldImage;
@@ -40,6 +40,7 @@ class _TrajectoryRenderDialogState extends State<TrajectoryRenderDialog> {
   bool _solidBackground = true;
   bool _renderGif = false;
   double? _renderProgress;
+  bool _cancelled = false;
   late ThemeData _theme;
 
   final List<Uint8List> _gifImagesBytes = [];
@@ -104,6 +105,16 @@ class _TrajectoryRenderDialogState extends State<TrajectoryRenderDialog> {
                 const SizedBox(height: 8),
                 LinearProgressIndicator(
                   value: _renderProgress,
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      _cancelled = true;
+                      _renderProgress = null;
+                    });
+                  },
+                  child: const Text('Cancel'),
                 ),
               ],
             ),
@@ -188,10 +199,10 @@ class _TrajectoryRenderDialogState extends State<TrajectoryRenderDialog> {
                   ),
                   onPressed: () async {
                     if (!_renderGif) {
-                      final imageBytes =
-                          await _controller.capture(pixelRatio: 1);
-
-                      if (imageBytes != null) {
+                      final imageBytes = await _safeCapture();
+                      if (imageBytes == null) {
+                        _showError('Could not capture the image.');
+                      } else {
                         final saveLocation = await getSaveLocation(
                           acceptedTypeGroups: [
                             const XTypeGroup(
@@ -213,6 +224,7 @@ class _TrajectoryRenderDialogState extends State<TrajectoryRenderDialog> {
                       setState(() {
                         _sampleTime = 0.0;
                         _renderProgress = 0.0;
+                        _cancelled = false;
                       });
                       _gifImagesBytes.clear();
                       WidgetsBinding.instance
@@ -233,35 +245,52 @@ class _TrajectoryRenderDialogState extends State<TrajectoryRenderDialog> {
       return;
     }
 
-    final imageBytes = await _controller.capture(pixelRatio: 1);
-    _gifImagesBytes.add(imageBytes!);
+    if (_cancelled) {
+      return;
+    }
 
-    if (!mounted) {
+    final imageBytes = await _safeCapture();
+    if (imageBytes == null) {
+      _failRender('Could not capture a frame of the animation.');
+      return;
+    }
+    _gifImagesBytes.add(imageBytes);
+
+    if (!mounted || _cancelled) {
       return;
     }
 
     if (finalFrame) {
       // Save the gif
 
-      _manager ??= IsolateManager.createCustom(_encodeGif);
-      final GifProgress result =
-          await _manager!.compute(_gifImagesBytes, callback: (progressValue) {
-        GifProgress progress = progressValue;
-        if (mounted) {
-          setState(() {
-            _renderProgress = progress.progress;
-          });
-        }
+      GifProgress result;
+      try {
+        _manager ??= IsolateManager.createCustom(_encodeGif);
+        result = await _manager!.compute(List<Uint8List>.of(_gifImagesBytes),
+            callback: (progressValue) {
+          GifProgress progress = progressValue;
+          if (mounted && !_cancelled) {
+            setState(() {
+              _renderProgress = progress.progress;
+            });
+          }
 
-        return progress.bytes != null;
-      });
+          return progress.bytes != null || progress.error != null;
+        });
+      } catch (e) {
+        _manager = null;
+        _failRender('GIF encoding failed: $e');
+        return;
+      }
 
-      if (mounted) {
+      if (mounted && !_cancelled) {
         setState(() {
           _renderProgress = null;
         });
 
-        if (result.bytes != null) {
+        if (result.error != null) {
+          _showError('GIF encoding failed: ${result.error}');
+        } else if (result.bytes != null) {
           final saveLocation = await getSaveLocation(
             acceptedTypeGroups: [
               const XTypeGroup(
@@ -297,25 +326,58 @@ class _TrajectoryRenderDialogState extends State<TrajectoryRenderDialog> {
     }
   }
 
+  Future<Uint8List?> _safeCapture() async {
+    try {
+      return await _controller.capture(pixelRatio: 1);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _failRender(String message) {
+    if (!mounted) return;
+    setState(() {
+      _renderProgress = null;
+    });
+    _showError(message);
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      backgroundColor: Theme.of(context).colorScheme.errorContainer,
+    ));
+  }
+
   @isolateManagerCustomWorker
   static void _encodeGif(dynamic params) {
     IsolateManagerFunction.customFunction<GifProgress, List<Uint8List>>(params,
         onEvent: (controller, message) {
-      img.PngDecoder decoder = img.PngDecoder();
-      img.GifEncoder encoder = img.GifEncoder(
-        numColors: 64,
-        dither: img.DitherKernel.none,
-      );
+      try {
+        img.PngDecoder decoder = img.PngDecoder();
+        img.GifEncoder encoder = img.GifEncoder(
+          numColors: 64,
+          dither: img.DitherKernel.none,
+        );
 
-      for (int i = 0; i < message.length; i++) {
-        encoder.addFrame(decoder.decode(message[i])!, duration: 4);
-        controller.sendResult((
-          progress: (i / (message.length - 1)),
-          bytes: null, // Only bother sending the bytes for the final result
-        ));
+        for (int i = 0; i < message.length; i++) {
+          final frame = decoder.decode(message[i]);
+          if (frame == null) {
+            return (progress: 1.0, bytes: null, error: 'Frame $i is invalid');
+          }
+          encoder.addFrame(frame, duration: 4);
+          controller.sendResult((
+            progress: message.length > 1 ? i / (message.length - 1) : 1.0,
+            bytes: null, // Only bother sending the bytes for the final result
+            error: null,
+          ));
+        }
+
+        return (progress: 1.0, bytes: encoder.finish(), error: null);
+      } catch (e) {
+        return (progress: 1.0, bytes: null, error: e.toString());
       }
-
-      return (progress: 1.0, bytes: encoder.finish());
     });
   }
 }

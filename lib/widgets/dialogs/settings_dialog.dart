@@ -4,7 +4,7 @@ import 'package:pathplanner/widgets/field_image.dart';
 import 'package:pathplanner/widgets/robot_config_settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-class SettingsDialog extends StatelessWidget {
+class SettingsDialog extends StatefulWidget {
   final VoidCallback onSettingsChanged;
   final ValueChanged<FieldImage> onFieldSelected;
   final List<FieldImage> fieldImages;
@@ -23,51 +23,93 @@ class SettingsDialog extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
-    ColorScheme colorScheme = Theme.of(context).colorScheme;
+  State<SettingsDialog> createState() => _SettingsDialogState();
+}
 
-    return DefaultTabController(
-      length: 2,
-      child: AlertDialog(
-        backgroundColor: colorScheme.surface,
-        surfaceTintColor: colorScheme.surfaceTint,
-        title: const TabBar(
-          tabs: [
-            Tab(
-              text: 'Robot Config',
+class _SettingsDialogState extends State<SettingsDialog> {
+  int _section = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    ColorScheme cs = Theme.of(context).colorScheme;
+
+    Widget navItem(int i, IconData icon, String title, String subtitle) {
+      final selected = _section == i;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: ListTile(
+          selected: selected,
+          selectedTileColor: cs.primary.withValues(alpha: 0.14),
+          selectedColor: cs.primary,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          leading: Icon(icon),
+          title:
+              Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+          subtitle: Text(subtitle, style: const TextStyle(fontSize: 12)),
+          onTap: () => setState(() => _section = i),
+        ),
+      );
+    }
+
+    // A full settings screen with its own side menu, not a small tabbed pop-up
+    return Dialog(
+      insetPadding: const EdgeInsets.all(32),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 760),
+        child: Row(
+          children: [
+            Container(
+              width: 280,
+              color: cs.surfaceContainerLowest,
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(8, 8, 8, 20),
+                    child: Text('Settings',
+                        style: TextStyle(
+                            fontSize: 24, fontWeight: FontWeight.w700)),
+                  ),
+                  navItem(0, Icons.smart_toy_rounded, 'Robot',
+                      'Size, weight, speed limits'),
+                  navItem(
+                      1, Icons.tune_rounded, 'App', 'Field, colors, behavior'),
+                  const Spacer(),
+                  FilledButton.tonalIcon(
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.check_rounded),
+                    label: const Text('Done'),
+                  ),
+                ],
+              ),
             ),
-            Tab(
-              text: 'App Settings',
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: IndexedStack(
+                  index: _section,
+                  children: [
+                    RobotConfigSettings(
+                      onSettingsChanged: widget.onSettingsChanged,
+                      prefs: widget.prefs,
+                    ),
+                    AppSettings(
+                      onSettingsChanged: widget.onSettingsChanged,
+                      onFieldSelected: widget.onFieldSelected,
+                      fieldImages: widget.fieldImages,
+                      selectedField: widget.selectedField,
+                      prefs: widget.prefs,
+                      onTeamColorChanged: widget.onTeamColorChanged,
+                    ),
+                  ],
+                ),
+              ),
             ),
           ],
         ),
-        content: SizedBox(
-          width: 800,
-          height: 420,
-          child: TabBarView(
-            physics: const NeverScrollableScrollPhysics(),
-            children: [
-              RobotConfigSettings(
-                onSettingsChanged: onSettingsChanged,
-                prefs: prefs,
-              ),
-              AppSettings(
-                onSettingsChanged: onSettingsChanged,
-                onFieldSelected: onFieldSelected,
-                fieldImages: fieldImages,
-                selectedField: selectedField,
-                prefs: prefs,
-                onTeamColorChanged: onTeamColorChanged,
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
   }

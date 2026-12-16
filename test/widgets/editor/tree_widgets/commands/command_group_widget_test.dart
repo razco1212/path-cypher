@@ -10,6 +10,7 @@ import 'package:pathplanner/widgets/editor/tree_widgets/commands/command_group_w
 import 'package:pathplanner/widgets/editor/tree_widgets/commands/named_command_widget.dart';
 import 'package:pathplanner/widgets/editor/tree_widgets/commands/path_command_widget.dart';
 import 'package:pathplanner/widgets/editor/tree_widgets/commands/wait_command_widget.dart';
+import 'package:pathplanner/pages/project/project_page.dart';
 import 'package:undo/undo.dart';
 
 void main() {
@@ -277,5 +278,89 @@ void main() {
     await widgetTester.pump();
 
     expect(hoveredPathCommand, isNull);
+  });
+
+  testWidgets('drag a command into another group and undo',
+      (widgetTester) async {
+    await widgetTester.binding.setSurfaceSize(const Size(1000, 1000));
+
+    final inner = ParallelCommandGroup(commands: []);
+    final wait = WaitCommand(waitTime: 2.0);
+    command = SequentialCommandGroup(commands: [inner, wait]);
+
+    await widgetTester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: StatefulBuilder(
+          builder: (context, setState) => SingleChildScrollView(
+            child: CommandGroupWidget(
+              command: command,
+              undoStack: undoStack,
+              onUpdated: () => setState(() {}),
+            ),
+          ),
+        ),
+      ),
+    ));
+
+    expect(command.commands.length, 2);
+    expect(inner.commands, isEmpty);
+
+    // The wait command is the second item, so use the last move handle
+    final handles = find.byIcon(Icons.open_with);
+    expect(handles, findsNWidgets(2));
+    final groupTitle = find.text('Parallel Group');
+    expect(groupTitle, findsOneWidget);
+
+    final gesture =
+        await widgetTester.startGesture(widgetTester.getCenter(handles.last));
+    await widgetTester.pump();
+    await gesture.moveTo(widgetTester.getCenter(groupTitle));
+    await widgetTester.pump();
+    await gesture.up();
+    await widgetTester.pumpAndSettle();
+
+    expect(command.commands.length, 1);
+    expect(command.commands.first, isA<CommandGroup>());
+    expect((command.commands.first as CommandGroup).commands.length, 1);
+    expect((command.commands.first as CommandGroup).commands.first,
+        isA<WaitCommand>());
+
+    undoStack.undo();
+    await widgetTester.pumpAndSettle();
+
+    expect(command.commands.length, 2);
+    expect((command.commands.first as CommandGroup).commands, isEmpty);
+    expect(command.commands.last, isA<WaitCommand>());
+  });
+
+  testWidgets('timeout command shows as one short row', (widgetTester) async {
+    ProjectPage.events = {'shoot'};
+    command = SequentialCommandGroup(commands: [
+      RaceCommandGroup(commands: [
+        NamedCommand(name: 'shoot'),
+        WaitCommand(waitTime: 3.0),
+      ]),
+    ]);
+
+    await widgetTester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: CommandGroupWidget(
+            command: command,
+            undoStack: undoStack,
+            onRemoved: () => removed = true,
+            onUpdated: () => updated = true,
+          ),
+        ),
+      ),
+    ));
+    await widgetTester.pumpAndSettle();
+
+    // No second "Race Group" header, just the compact row with a timer icon
+    expect(find.text('Race Group'), findsNothing);
+    expect(find.byIcon(Icons.timer_outlined), findsOneWidget);
+    expect(find.text('Stop after (S)'), findsOneWidget);
+    expect(find.byType(NamedCommandWidget), findsOneWidget);
+    expect(find.byType(WaitCommandWidget), findsOneWidget);
   });
 }

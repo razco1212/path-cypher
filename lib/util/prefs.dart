@@ -37,6 +37,12 @@ class PrefsKeys {
   static const String showStates = 'showStates';
   static const String showRobotDetails = 'showRobotDetails';
   static const String showGrid = 'showGrid';
+  static const String showAprilTags = 'showAprilTags';
+  static const String explorerWidth = 'explorerWidth';
+  static const String explorerVisible = 'explorerVisible';
+  static const String windowMaximized = 'windowMaximized';
+  static const String windowWidth = 'windowWidth';
+  static const String windowHeight = 'windowHeight';
   static const String telemetryUseSim = 'telemetryUseSim';
   static const String flModuleX = 'flModuleX';
   static const String flModuleY = 'flModuleY';
@@ -52,7 +58,7 @@ class PrefsKeys {
 }
 
 class Defaults {
-  static const int teamColor = 0xFF3F51B5;
+  static const int teamColor = 0xFFFFD60A;
   static const double robotWidth = 0.9;
   static const double robotLength = 0.9;
   static const bool holonomicMode = true;
@@ -88,6 +94,10 @@ class Defaults {
   static const bool showStates = false;
   static const bool showRobotDetails = false;
   static const bool showGrid = false;
+  static const bool showAprilTags = false;
+  static const double explorerWidth = 260.0;
+  static const bool explorerVisible = true;
+  static const bool windowMaximized = true;
   static const bool telemetryUseSim = true;
   static const double flModuleX = 0.273;
   static const double flModuleY = 0.273;

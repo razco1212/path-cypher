@@ -111,16 +111,15 @@ void main() {
       ),
     ));
 
-    final popup = find.byType(PopupMenuButton<String>);
+    final popup = find.byTooltip('Duplicate');
 
     expect(popup, findsOneWidget);
 
     await widgetTester.tap(popup);
     await widgetTester.pumpAndSettle();
 
-    expect(find.text('Duplicate'), findsOneWidget);
+    expect(find.byTooltip('Duplicate'), findsOneWidget);
 
-    await widgetTester.tap(find.text('Duplicate'));
     await widgetTester.pumpAndSettle();
 
     expect(duplicated, true);
@@ -146,16 +145,15 @@ void main() {
       ),
     ));
 
-    final popup = find.byType(PopupMenuButton<String>);
+    final popup = find.byTooltip('Delete');
 
     expect(popup, findsOneWidget);
 
     await widgetTester.tap(popup);
     await widgetTester.pumpAndSettle();
 
-    expect(find.text('Delete'), findsOneWidget);
+    expect(find.byTooltip('Delete'), findsOneWidget);
 
-    await widgetTester.tap(find.text('Delete'));
     await widgetTester.pumpAndSettle();
 
     expect(find.byType(AlertDialog), findsOneWidget);
@@ -187,16 +185,15 @@ void main() {
       ),
     ));
 
-    final popup = find.byType(PopupMenuButton<String>);
+    final popup = find.byTooltip('Delete');
 
     expect(popup, findsOneWidget);
 
     await widgetTester.tap(popup);
     await widgetTester.pumpAndSettle();
 
-    expect(find.text('Delete'), findsOneWidget);
+    expect(find.byTooltip('Delete'), findsOneWidget);
 
-    await widgetTester.tap(find.text('Delete'));
     await widgetTester.pumpAndSettle();
 
     expect(find.byType(AlertDialog), findsOneWidget);

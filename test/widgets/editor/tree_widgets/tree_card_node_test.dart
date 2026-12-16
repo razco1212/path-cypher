@@ -28,7 +28,7 @@ void main() {
 
     final gesture =
         await widgetTester.createGesture(kind: PointerDeviceKind.mouse);
-    await gesture.addPointer(location: Offset.zero);
+    await gesture.addPointer(location: const Offset(700, 500));
     addTearDown(gesture.removePointer);
     await widgetTester.pump();
 

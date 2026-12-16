@@ -118,6 +118,13 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
     );
   }
 
+  bool _hasNoCommand(EventMarker marker) {
+    final cmd = marker.command;
+    if (cmd == null) return true;
+    if (cmd is CommandGroup) return cmd.commands.isEmpty;
+    return false;
+  }
+
   Widget _buildMarkerCard(int markerIdx) {
     ColorScheme colorScheme = Theme.of(context).colorScheme;
 
@@ -277,6 +284,16 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
               value: markers[markerIdx].endWaypointRelativePos == null
                   ? markers[markerIdx].waypointRelativePos.toStringAsFixed(2)
                   : '${markers[markerIdx].waypointRelativePos.toStringAsFixed(2)}-${markers[markerIdx].endWaypointRelativePos!.toStringAsFixed(2)}'),
+          if (_hasNoCommand(markers[markerIdx]))
+            Tooltip(
+              message:
+                  'This marker has no commands, so nothing will happen when the robot reaches it. Expand the marker and add a command.',
+              child: Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: Icon(Icons.warning_amber_rounded,
+                    color: colorScheme.error, size: 22),
+              ),
+            ),
           Tooltip(
             message: 'Delete Marker',
             waitDuration: const Duration(seconds: 1),

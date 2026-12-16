@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pathplanner/pages/project/workspace_tabs.dart';
 import 'package:pathplanner/path/choreo_path.dart';
 import 'package:pathplanner/widgets/conditional_widget.dart';
 import 'package:pathplanner/widgets/custom_appbar.dart';
@@ -16,6 +17,12 @@ class ChoreoPathEditorPage extends StatefulWidget {
   final bool shortcuts;
   final bool simulatePath;
 
+  /// Shown inside a tab: no app bar of its own
+  final bool embedded;
+
+  /// Only the visible tab reacts to keyboard shortcuts such as undo
+  final bool isActive;
+
   const ChoreoPathEditorPage({
     super.key,
     required this.prefs,
@@ -24,6 +31,8 @@ class ChoreoPathEditorPage extends StatefulWidget {
     required this.undoStack,
     this.shortcuts = true,
     this.simulatePath = false,
+    this.embedded = false,
+    this.isActive = true,
   });
 
   @override
@@ -43,35 +52,47 @@ class _ChoreoPathEditorPageState extends State<ChoreoPathEditorPage> {
       simulate: widget.simulatePath,
     );
 
-    return Scaffold(
-      appBar: CustomAppBar(
-        titleWidget: Text(
-          widget.path.name,
-          style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w500,
-            color: colorScheme.onSurface,
-          ),
-        ),
-        leading: BackButton(
-          onPressed: () {
-            widget.undoStack.clearHistory();
-            Navigator.of(context).pop();
-          },
-        ),
+    final title = Text(
+      widget.path.name,
+      style: TextStyle(
+        fontSize: 20,
+        fontWeight: FontWeight.w500,
+        color: colorScheme.onSurface,
       ),
-      body: ConditionalWidget(
-        condition: widget.shortcuts,
-        trueChild: KeyBoardShortcuts(
-          keysToPress: shortCut(BasicShortCuts.undo),
-          onKeysPressed: widget.undoStack.undo,
-          child: KeyBoardShortcuts(
-            keysToPress: shortCut(BasicShortCuts.redo),
-            onKeysPressed: widget.undoStack.redo,
-            child: editorWidget,
+    );
+
+    return Scaffold(
+      appBar: widget.embedded
+          ? null
+          : CustomAppBar(
+              titleWidget: title,
+              leading: BackButton(
+                onPressed: () {
+                  widget.undoStack.clearHistory();
+                  Navigator.of(context).pop();
+                },
+              ),
+            ),
+      body: Column(
+        children: [
+          if (widget.embedded)
+            EditorHeader(icon: Icons.timeline_rounded, title: title),
+          Expanded(
+            child: ConditionalWidget(
+              condition: widget.shortcuts,
+              trueChild: KeyBoardShortcuts(
+                keysToPress: shortCut(BasicShortCuts.undo),
+                onKeysPressed: widget.isActive ? widget.undoStack.undo : null,
+                child: KeyBoardShortcuts(
+                  keysToPress: shortCut(BasicShortCuts.redo),
+                  onKeysPressed: widget.isActive ? widget.undoStack.redo : null,
+                  child: editorWidget,
+                ),
+              ),
+              falseChild: editorWidget,
+            ),
           ),
-        ),
-        falseChild: editorWidget,
+        ],
       ),
     );
   }

@@ -22,6 +22,7 @@ class _EditorSettingsTreeState extends State<EditorSettingsTree> {
   bool _showStates = Defaults.showStates;
   bool _showRobotDetails = Defaults.showRobotDetails;
   bool _showGrid = Defaults.showGrid;
+  bool _showAprilTags = Defaults.showAprilTags;
 
   @override
   void initState() {
@@ -39,6 +40,8 @@ class _EditorSettingsTreeState extends State<EditorSettingsTree> {
         _showRobotDetails = _prefs.getBool(PrefsKeys.showRobotDetails) ??
             Defaults.showRobotDetails;
         _showGrid = _prefs.getBool(PrefsKeys.showGrid) ?? Defaults.showGrid;
+        _showAprilTags =
+            _prefs.getBool(PrefsKeys.showAprilTags) ?? Defaults.showAprilTags;
       });
     });
   }
@@ -80,6 +83,12 @@ class _EditorSettingsTreeState extends State<EditorSettingsTree> {
           _showGrid,
           _updateShowGrid,
           'Toggle the visibility of the grid on the field. Each cell is 0.5M x 0.5M.',
+        ),
+        _buildCheckboxRow(
+          'Show AprilTags',
+          _showAprilTags,
+          _updateShowAprilTags,
+          'Show where the AprilTags are on the field, with their ID numbers and the direction each one faces. Only available for official fields that use AprilTags.',
         ),
       ],
     );
@@ -136,6 +145,13 @@ class _EditorSettingsTreeState extends State<EditorSettingsTree> {
       _showRobotDetails = value;
     });
     _prefs.setBool(PrefsKeys.showRobotDetails, _showRobotDetails);
+  }
+
+  void _updateShowAprilTags(bool value) {
+    setState(() {
+      _showAprilTags = value;
+    });
+    _prefs.setBool(PrefsKeys.showAprilTags, _showAprilTags);
   }
 
   void _updateShowGrid(bool value) {

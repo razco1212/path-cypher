@@ -48,6 +48,10 @@ abstract class Command {
       'parallel' => ParallelCommandGroup(commands: commands ?? []),
       'race' => RaceCommandGroup(commands: commands ?? []),
       'deadline' => DeadlineCommandGroup(commands: commands ?? []),
+      // Start a command and stop it after N seconds. Saved as a plain race group of
+      // [the command, a wait], so the robot library runs it without any changes.
+      'timeout' => RaceCommandGroup(
+          commands: commands ?? [NamedCommand(), WaitCommand(waitTime: 2.0)]),
       _ => null,
     };
   }

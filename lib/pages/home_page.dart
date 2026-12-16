@@ -5,6 +5,7 @@ import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:macos_secure_bookmarks/macos_secure_bookmarks.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
@@ -70,6 +71,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_onKeyEvent);
 
     _animController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 250));
@@ -206,6 +208,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKeyEvent);
     if (Platform.isMacOS && _projectDir != null) {
       _bookmarks!
           .stopAccessingSecurityScopedResource(fs.file(_projectDir!.path));
@@ -226,140 +229,123 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
         ),
       ),
-      drawer: _projectDir == null ? null : _buildDrawer(context),
-      body: ScaleTransition(
-        scale: _scaleAnimation,
-        child: _buildBody(context),
-      ),
-    );
-  }
-
-  Widget _buildDrawer(BuildContext context) {
-    ColorScheme colorScheme = Theme.of(context).colorScheme;
-    return Stack(
-      children: [
-        NavigationDrawer(
-          selectedIndex: _selectedPage,
-          onDestinationSelected: _handleDestinationSelected,
-          backgroundColor: colorScheme.surface,
-          surfaceTintColor: colorScheme.surfaceTint,
-          children: [
-            _buildDrawerHeader(colorScheme),
-            ..._buildNavigationDestinations(),
-          ],
-        ),
-        _buildBottomButtons(colorScheme),
-      ],
-    );
-  }
-
-  Widget _buildDrawerHeader(ColorScheme colorScheme) {
-    return DrawerHeader(
-      child: Column(
+      body: Row(
         children: [
+          if (_projectDir != null) _buildRail(context),
           Expanded(
-            child: Center(
-              child: Text(
-                basename(_projectDir!.path),
-                style: const TextStyle(fontSize: 20),
-              ),
+            child: ScaleTransition(
+              scale: _scaleAnimation,
+              child: _buildBody(context),
             ),
-          ),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                'v${widget.appVersion}',
-                style: TextStyle(color: colorScheme.onSurface),
-              ),
-              IconButton(
-                icon: const Icon(Icons.open_in_new_rounded, size: 20),
-                tooltip: 'Open Project',
-                onPressed: () => _openProjectDialog(),
-              ),
-            ],
           ),
         ],
       ),
     );
   }
 
-  List<Widget> _buildNavigationDestinations() {
-    return [
-      const NavigationDrawerDestination(
-        icon: Icon(Icons.folder_rounded),
-        label: Text('Project Browser'),
-      ),
-      const SizedBox(height: 5),
-      NavigationDrawerDestination(
-        icon: Icon(
-          _getConnectedIcon(widget.telemetry.isConnected),
-          color: _getConnectedIconColor(widget.telemetry.isConnected),
-        ),
-        label: const Text('Telemetry'),
-      ),
-      const SizedBox(height: 5),
-      const NavigationDrawerDestination(
-        icon: Icon(Icons.grid_on_rounded),
-        label: Text('Navigation Grid'),
-      ),
-    ];
+  // Ctrl+, (Cmd+, on macOS) opens settings. Uses the physical key position so it works on
+  // any keyboard layout (e.g. Hebrew, where the comma key types a different letter).
+  bool _onKeyEvent(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.physicalKey != PhysicalKeyboardKey.comma) {
+      return false;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    final modifier =
+        Platform.isMacOS ? keyboard.isMetaPressed : keyboard.isControlPressed;
+    if (modifier && _projectDir != null && mounted) {
+      _showSettingsDialog();
+      return true;
+    }
+    return false;
   }
 
-  Widget _buildBottomButtons(ColorScheme colorScheme) {
-    return Align(
-      alignment: Alignment.bottomLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 12.0, left: 8.0),
-        child: Row(
-          children: [
-            _buildButton(
-              onPressed: () => launchUrl(Uri.parse('https://pathplanner.dev')),
-              icon: const Icon(Icons.description),
-              label: 'Docs',
-              backgroundColor: colorScheme.primaryContainer,
-              foregroundColor: colorScheme.onPrimaryContainer,
-            ),
-            const SizedBox(width: 6),
-            _buildButton(
-              onPressed: () {
-                Navigator.pop(this.context);
-                _showSettingsDialog();
-              },
-              icon: Icon(
-                Icons.settings,
-                color: colorScheme.onSurface,
-              ),
-              label: 'Settings',
-              backgroundColor: colorScheme.surfaceContainer,
-              foregroundColor: colorScheme.onSurface,
-              surfaceTintColor: colorScheme.surfaceTint,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  // Slim always-visible rail instead of a hidden hamburger drawer
+  Widget _buildRail(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final connected = widget.telemetry.isConnected;
 
-  Widget _buildButton({
-    required VoidCallback onPressed,
-    required Widget icon,
-    required String label,
-    required Color backgroundColor,
-    required Color foregroundColor,
-    Color? surfaceTintColor,
-  }) {
-    return ElevatedButton.icon(
-      onPressed: onPressed,
-      icon: icon,
-      label: Text(label, style: const TextStyle(fontSize: 12)),
-      style: ElevatedButton.styleFrom(
-        fixedSize: const Size(141, 50),
-        backgroundColor: backgroundColor,
-        foregroundColor: foregroundColor,
-        surfaceTintColor: surfaceTintColor,
-        elevation: 4.0,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    Widget item(int index, IconData icon, String label, {Color? dot}) {
+      final selected = _selectedPage == index;
+      return Tooltip(
+        message: label,
+        waitDuration: const Duration(milliseconds: 300),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => _handleDestinationSelected(index),
+          child: Container(
+            width: 64,
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            decoration: BoxDecoration(
+              color: selected ? cs.primary.withValues(alpha: 0.14) : null,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Column(
+              children: [
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Icon(icon,
+                        color: selected ? cs.primary : cs.onSurfaceVariant),
+                    if (dot != null)
+                      Positioned(
+                        right: -4,
+                        top: -2,
+                        child: CircleAvatar(radius: 4, backgroundColor: dot),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(label,
+                    style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected ? cs.primary : cs.onSurfaceVariant)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    Widget action(IconData icon, String label, VoidCallback onTap) {
+      return Tooltip(
+        message: label,
+        child: IconButton(
+          onPressed: onTap,
+          icon: Icon(icon, color: cs.onSurfaceVariant),
+        ),
+      );
+    }
+
+    return Container(
+      width: 76,
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerLowest,
+        border: Border(right: BorderSide(color: cs.outlineVariant)),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+      child: Column(
+        children: [
+          item(0, Icons.dashboard_rounded, 'Project'),
+          const SizedBox(height: 6),
+          item(1, Icons.sports_esports_rounded, 'Simulate',
+              dot: connected ? Colors.greenAccent : null),
+          const SizedBox(height: 6),
+          item(2, Icons.grid_on_rounded, 'Grid'),
+          const Spacer(),
+          action(Icons.folder_open_rounded, 'Open another project',
+              _openProjectDialog),
+          action(Icons.menu_book_rounded, 'Docs',
+              () => launchUrl(Uri.parse('https://pathplanner.dev'))),
+          action(
+              Icons.settings_rounded,
+              Platform.isMacOS ? 'Settings (Cmd+,)' : 'Settings (Ctrl+,)',
+              _showSettingsDialog),
+          Text('v${widget.appVersion}',
+              style: TextStyle(fontSize: 9, color: cs.outline)),
+        ],
       ),
     );
   }
@@ -373,15 +359,6 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
         curve: Curves.easeInOut,
       );
     });
-    Navigator.pop(this.context);
-  }
-
-  IconData _getConnectedIcon(bool isConnected) {
-    return isConnected ? Icons.lan : Icons.lan_outlined;
-  }
-
-  Color _getConnectedIconColor(bool isConnected) {
-    return isConnected ? Colors.green : Colors.red;
   }
 
   void _showSettingsDialog() {
@@ -404,6 +381,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 }
                 widget.prefs.setString(PrefsKeys.fieldImage, image.name);
               });
+              if (_projectDir != null) {
+                _saveProjectSettingsToFile(_projectDir!);
+              }
             },
             onSettingsChanged: _onProjectSettingsChanged,
           ),
@@ -575,6 +555,21 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
                 ?.map((e) => e as String)
                 .toList() ??
             Defaults.robotFeatures);
+
+    // Use the field this project was last edited with. Older projects (or a custom field that
+    // is not installed on this computer) keep whatever field is currently selected.
+    final projectField = json[PrefsKeys.fieldImage];
+    if (projectField is String && mounted) {
+      for (FieldImage image in _fieldImages) {
+        if (image.name == projectField) {
+          widget.prefs.setString(PrefsKeys.fieldImage, image.name);
+          setState(() {
+            _fieldImage = image;
+          });
+          break;
+        }
+      }
+    }
   }
 
   void _setPrefDoubleFromJSON(
@@ -616,7 +611,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
               Defaults.defaultMaxAngVel,
       PrefsKeys.defaultMaxAngAccel:
           widget.prefs.getDouble(PrefsKeys.defaultMaxAngAccel) ??
-              Defaults.defaultMaxAccel,
+              Defaults.defaultMaxAngAccel,
       PrefsKeys.defaultNominalVoltage:
           widget.prefs.getDouble(PrefsKeys.defaultNominalVoltage) ??
               Defaults.defaultNominalVoltage,
@@ -667,13 +662,19 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       PrefsKeys.robotFeatures:
           widget.prefs.getStringList(PrefsKeys.robotFeatures) ??
               Defaults.robotFeatures,
+      // The field image is remembered per project, so switching projects switches the field
+      if ((_fieldImage?.name ?? widget.prefs.getString(PrefsKeys.fieldImage)) !=
+          null)
+        PrefsKeys.fieldImage:
+            _fieldImage?.name ?? widget.prefs.getString(PrefsKeys.fieldImage),
     };
 
-    settingsFile.writeAsString(encoder.convert(settings)).then((_) {
+    try {
+      settingsFile.writeAsStringSync(encoder.convert(settings));
       Log.debug('Wrote project settings to file');
-    }).catchError((err) {
-      Log.error('Error writing project settings', err);
-    });
+    } catch (err, stack) {
+      Log.error('Error writing project settings', err, stack);
+    }
   }
 
   void _openProjectDialog() async {

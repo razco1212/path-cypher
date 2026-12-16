@@ -171,7 +171,7 @@ class PathPlannerPath {
     try {
       File pathFile = fs.file(join(pathDir, '$name.path'));
       const JsonEncoder encoder = JsonEncoder.withIndent('  ');
-      pathFile.writeAsString(encoder.convert(this));
+      pathFile.writeAsStringSync(encoder.convert(this));
       lastModified = DateTime.now().toUtc();
     } catch (ex, stack) {
       Log.error('Failed to save path: $name', ex, stack);
@@ -212,7 +212,11 @@ class PathPlannerPath {
     File pathFile = fs.file(join(pathDir, '$name.path'));
 
     if (pathFile.existsSync()) {
-      pathFile.delete();
+      try {
+        pathFile.deleteSync();
+      } catch (ex, stack) {
+        Log.error('Failed to delete $name.path', ex, stack);
+      }
     }
   }
 
@@ -220,7 +224,11 @@ class PathPlannerPath {
     File pathFile = fs.file(join(pathDir, '${this.name}.path'));
 
     if (pathFile.existsSync()) {
-      pathFile.rename(join(pathDir, '$name.path'));
+      try {
+        pathFile.renameSync(join(pathDir, '$name.path'));
+      } catch (ex, stack) {
+        Log.error('Failed to rename ${this.name}.path', ex, stack);
+      }
     }
     this.name = name;
     lastModified = DateTime.now().toUtc();

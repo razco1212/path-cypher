@@ -47,4 +47,12 @@ void main() {
             cmds),
         true);
   });
+
+  test('timeout command is a race of the command and a wait', () {
+    final cmd = Command.fromType('timeout') as RaceCommandGroup;
+    expect(cmd.type, 'race');
+    expect(cmd.commands.length, 2);
+    expect(cmd.commands[0], isInstanceOf<NamedCommand>());
+    expect((cmd.commands[1] as WaitCommand).waitTime, 2.0);
+  });
 }

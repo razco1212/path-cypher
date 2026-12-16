@@ -504,25 +504,20 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                   onPauseStateChanged: (value) => _paused = value,
                   totalPathTime: _simTraj?.states.last.timeSeconds ?? 1.0,
                 ),
-              Card(
-                margin: const EdgeInsets.all(0),
-                elevation: 4.0,
-                color: colorScheme.surface,
-                surfaceTintColor: colorScheme.surfaceTint,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.only(
-                    topLeft:
-                        _treeOnRight ? const Radius.circular(12) : Radius.zero,
-                    topRight:
-                        _treeOnRight ? Radius.zero : const Radius.circular(12),
-                    bottomLeft:
-                        _treeOnRight ? const Radius.circular(12) : Radius.zero,
-                    bottomRight:
-                        _treeOnRight ? Radius.zero : const Radius.circular(12),
+              Container(
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainerLow,
+                  border: Border(
+                    left: _treeOnRight
+                        ? BorderSide(color: colorScheme.outlineVariant)
+                        : BorderSide.none,
+                    right: _treeOnRight
+                        ? BorderSide.none
+                        : BorderSide(color: colorScheme.outlineVariant),
                   ),
                 ),
                 child: Padding(
-                  padding: const EdgeInsets.all(8.0),
+                  padding: const EdgeInsets.fromLTRB(4, 8, 4, 8),
                   child: PathTree(
                     path: widget.path,
                     pathRuntime: _simTraj?.getTotalTimeSeconds(),

@@ -140,6 +140,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                           child: NumberTextField(
                             initialValue: _mass,
                             label: 'Robot Mass (KG)',
+                            tooltip:
+                                'Total robot weight including bumpers and battery, in kg. Around 68 kg (150 lb) is fine for most robots; lighter robots should measure it.',
                             minValue: 0.0,
                             onSubmitted: (value) {
                               if (value != null) {
@@ -162,6 +164,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                           child: NumberTextField(
                             initialValue: _moi,
                             label: 'Robot MOI (KG*M²)',
+                            tooltip:
+                                'Moment of inertia: how hard the robot is to spin. Best calculated from SysID angular results. The rough estimate assumes even weight distribution and is often inaccurate.',
                             minValue: 0.0,
                             onSubmitted: (value) {
                               if (value != null) {
@@ -187,6 +191,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                               initialValue: _trackwidth,
                               minValue: 0.01,
                               label: 'Trackwidth (M)',
+                              tooltip:
+                                  'Distance between the left and right wheels. Only used for non-holonomic (tank) drive.',
                               onSubmitted: (value) {
                                 if (value != null) {
                                   widget.prefs.setDouble(
@@ -214,6 +220,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                             initialValue: _bumperWidth,
                             minValue: 0.0,
                             label: 'Bumper Width (M)',
+                            tooltip:
+                                'Display only. Draws the bumpers in the editor; not used by PathPlannerLib.',
                             onSubmitted: (value) {
                               if (value != null) {
                                 widget.prefs.setDouble(
@@ -232,6 +240,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                             initialValue: _bumperLength,
                             minValue: 0.0,
                             label: 'Bumper Length (M)',
+                            tooltip:
+                                'Display only. Draws the bumpers in the editor; not used by PathPlannerLib.',
                             onSubmitted: (value) {
                               if (value != null) {
                                 widget.prefs.setDouble(
@@ -253,6 +263,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                           child: NumberTextField(
                             initialValue: _bumperOffsetX,
                             label: 'Bumper Offset X (M)',
+                            tooltip:
+                                'Display only. Shifts the bumper outline relative to the robot center.',
                             onSubmitted: (value) {
                               if (value != null) {
                                 widget.prefs.setDouble(
@@ -270,6 +282,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                           child: NumberTextField(
                             initialValue: _bumperOffsetY,
                             label: 'Bumper Offset Y (M)',
+                            tooltip:
+                                'Display only. Shifts the bumper outline relative to the robot center.',
                             onSubmitted: (value) {
                               if (value != null) {
                                 widget.prefs.setDouble(
@@ -293,6 +307,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                           child: NumberTextField(
                             initialValue: _wheelRadius,
                             label: 'Wheel Radius (M)',
+                            tooltip:
+                                'Radius of the drive wheel in meters (2 in wheel = 0.0508 m). A wrong value here is a common cause of paths drifting.',
                             minValue: 0.0,
                             onSubmitted: (value) {
                               if (value != null) {
@@ -316,6 +332,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                           child: NumberTextField(
                             initialValue: _driveGearing,
                             label: 'Drive Gearing',
+                            tooltip:
+                                'Drive motor rotations per wheel rotation. Must be greater than 1 (SDS MK4i L3 is about 6.12).',
                             minValue: 1.0,
                             onSubmitted: (value) {
                               if (value != null) {
@@ -342,6 +360,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                           child: NumberTextField(
                             initialValue: _maxDriveSpeed,
                             label: 'True Max Drive Speed (M/S)',
+                            tooltip:
+                                'The speed the robot really reaches under load, not the free speed. If you cannot measure it, use about 85% of the module\'s free speed. It also sets how much torque is usable for acceleration.',
                             minValue: 0.0,
                             onSubmitted: (value) {
                               if (value != null) {
@@ -365,6 +385,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                             initialValue: _wheelCOF,
                             minValue: 0.0,
                             label: 'Wheel COF',
+                            tooltip:
+                                'Coefficient of friction of the wheel on carpet. Raise or lower it until wheels stop slipping during acceleration and turns.',
                             onSubmitted: (value) {
                               if (value != null) {
                                 widget.prefs.setDouble(
@@ -518,6 +540,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                             child: NumberTextField(
                               initialValue: _currentLimit,
                               label: 'Drive Current Limit (A)',
+                              tooltip:
+                                  'Current limit per drive motor. Limits acceleration so the robot does not slip or brown out.',
                               minValue: 0.0,
                               precision: 0,
                               onSubmitted: (value) {

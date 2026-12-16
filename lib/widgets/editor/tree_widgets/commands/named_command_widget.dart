@@ -12,6 +12,9 @@ class NamedCommandWidget extends StatefulWidget {
   final ChangeStack undoStack;
   final VoidCallback? onDuplicateCommand;
 
+  /// Hide the duplicate/remove buttons (when the parent row provides its own)
+  final bool showButtons;
+
   const NamedCommandWidget({
     super.key,
     required this.command,
@@ -19,6 +22,7 @@ class NamedCommandWidget extends StatefulWidget {
     this.onRemoved,
     required this.undoStack,
     this.onDuplicateCommand,
+    this.showButtons = true,
   });
 
   @override
@@ -185,22 +189,23 @@ class _NamedCommandWidgetState extends State<NamedCommandWidget> {
               ),
             ),
             Visibility(
-              visible: widget.onDuplicateCommand != null,
+              visible: widget.showButtons && widget.onDuplicateCommand != null,
               child: DuplicateCommandButton(
                 onPressed: widget.onDuplicateCommand,
               ),
             ),
-            Tooltip(
-              message: 'Remove Command',
-              waitDuration: const Duration(milliseconds: 500),
-              child: IconButton(
-                onPressed: widget.onRemoved,
-                visualDensity: const VisualDensity(
-                    horizontal: VisualDensity.minimumDensity,
-                    vertical: VisualDensity.minimumDensity),
-                icon: Icon(Icons.delete, color: colorScheme.error),
+            if (widget.showButtons)
+              Tooltip(
+                message: 'Remove Command',
+                waitDuration: const Duration(milliseconds: 500),
+                child: IconButton(
+                  onPressed: widget.onRemoved,
+                  visualDensity: const VisualDensity(
+                      horizontal: VisualDensity.minimumDensity,
+                      vertical: VisualDensity.minimumDensity),
+                  icon: Icon(Icons.delete, color: colorScheme.error),
+                ),
               ),
-            ),
           ],
         )
       ],

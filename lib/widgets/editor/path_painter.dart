@@ -11,6 +11,7 @@ import 'package:pathplanner/trajectory/config.dart';
 import 'package:pathplanner/trajectory/trajectory.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
 import 'package:pathplanner/path/waypoint.dart';
+import 'package:pathplanner/util/apriltags.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/widgets/field_image.dart';
@@ -97,6 +98,10 @@ class PathPainter extends CustomPainter {
 
     _paintGrid(
         canvas, size, prefs.getBool(PrefsKeys.showGrid) ?? Defaults.showGrid);
+
+    if (prefs.getBool(PrefsKeys.showAprilTags) ?? Defaults.showAprilTags) {
+      _paintAprilTags(canvas);
+    }
 
     for (int i = 0; i < paths.length; i++) {
       if (hideOtherPathsOnHover &&
@@ -230,6 +235,8 @@ class PathPainter extends CustomPainter {
         robotFeatures,
         showDetails: prefs.getBool(PrefsKeys.showRobotDetails) ??
             Defaults.showRobotDetails,
+        speedMPS: sqrt(state.fieldSpeeds.vx * state.fieldSpeeds.vx +
+            state.fieldSpeeds.vy * state.fieldSpeeds.vy),
       );
     }
   }
@@ -825,6 +832,78 @@ class PathPainter extends CustomPainter {
             PathPainterUtil.uiPointSizeToPixels(20, scale, fieldImage),
             paint);
       }
+    }
+  }
+
+  void _paintAprilTags(Canvas canvas) {
+    final tags = AprilTagLayouts.forField(fieldImage.name);
+    if (tags == null) return;
+
+    final accent = colorScheme.tertiary;
+    double px(double meters) =>
+        PathPainterUtil.metersToPixels(meters, scale, fieldImage);
+
+    final stemPaint = Paint()
+      ..color = accent
+      ..strokeWidth = max(1.5, px(0.04))
+      ..style = PaintingStyle.stroke;
+    final fillPaint = Paint()..color = const Color(0xE6101010);
+    final borderPaint = Paint()
+      ..color = accent
+      ..strokeWidth = max(2.0, px(0.05))
+      ..style = PaintingStyle.stroke;
+    final pointerPaint = Paint()..color = accent;
+
+    final badgeCenters = layoutTagBadges(tags);
+
+    for (int i = 0; i < tags.length; i++) {
+      final tag = tags[i];
+      final wall = PathPainterUtil.pointToPixelOffset(
+          Translation2d(tag.x, tag.y), scale, fieldImage);
+      final yaw = tag.yaw * pi / 180.0;
+
+      final size = px(0.32);
+      final badgeCenter = PathPainterUtil.pointToPixelOffset(
+          Translation2d(badgeCenters[i].x, badgeCenters[i].y),
+          scale,
+          fieldImage);
+
+      // A short stem from the wall to the badge
+      canvas.drawLine(wall, badgeCenter, stemPaint);
+
+      // The badge: a rounded square, like a printed tag
+      canvas.save();
+      canvas.translate(badgeCenter.dx, badgeCenter.dy);
+      canvas.rotate(-yaw);
+      final rect = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset.zero, width: size, height: size),
+          Radius.circular(size * 0.12));
+      canvas.drawRRect(rect, fillPaint);
+      canvas.drawRRect(rect, borderPaint);
+      // A small pointer on the outer edge shows which way the tag faces
+      final tip = Offset(size / 2 + size * 0.28, 0);
+      final pointer = Path()
+        ..moveTo(size / 2 + size * 0.02, -size * 0.2)
+        ..lineTo(tip.dx, 0)
+        ..lineTo(size / 2 + size * 0.02, size * 0.2)
+        ..close();
+      canvas.drawPath(pointer, pointerPaint);
+      canvas.restore();
+
+      // The ID number, always upright and always shown
+      final label = TextPainter(
+        textDirection: TextDirection.ltr,
+        text: TextSpan(
+          text: '${tag.id}',
+          style: TextStyle(
+            fontSize: max(10.0, size * 0.62),
+            fontWeight: FontWeight.w900,
+            color: Colors.white,
+          ),
+        ),
+      )..layout();
+      label.paint(
+          canvas, badgeCenter - Offset(label.width / 2, label.height / 2));
     }
   }
 

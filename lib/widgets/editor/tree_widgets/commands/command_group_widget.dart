@@ -12,6 +12,33 @@ import 'package:pathplanner/widgets/editor/tree_widgets/commands/path_command_wi
 import 'package:pathplanner/widgets/editor/tree_widgets/commands/wait_command_widget.dart';
 import 'package:undo/undo.dart';
 
+/// Carries a command that is being dragged from one group into another
+class _CommandDragData {
+  final CommandGroup sourceGroup;
+  final int index;
+  final VoidCallback? onSourceUpdated;
+
+  const _CommandDragData(this.sourceGroup, this.index, this.onSourceUpdated);
+
+  Command get command => sourceGroup.commands[index];
+}
+
+bool _groupContains(CommandGroup parent, CommandGroup target) {
+  for (final cmd in parent.commands) {
+    if (identical(cmd, target)) return true;
+    if (cmd is CommandGroup && _groupContains(cmd, target)) return true;
+  }
+  return false;
+}
+
+String _commandLabel(Command cmd) {
+  if (cmd is PathCommand) return 'Path: ${cmd.pathName ?? ''}';
+  if (cmd is NamedCommand) return cmd.name ?? 'Named command';
+  if (cmd is WaitCommand) return 'Wait';
+  if (cmd is CommandGroup) return '${cmd.type} group';
+  return cmd.type;
+}
+
 class CommandGroupWidget extends StatelessWidget {
   final CommandGroup command;
   final VoidCallback? onUpdated;
@@ -47,6 +74,90 @@ class CommandGroupWidget extends StatelessWidget {
     String type =
         '${command.type[0].toUpperCase()}${command.type.substring(1)}';
 
+    return DragTarget<_CommandDragData>(
+      onWillAcceptWithDetails: (details) {
+        final data = details.data;
+        if (identical(data.sourceGroup, command)) return false;
+        final moving = data.command;
+        // Never drop a group into itself or into one of its own children
+        if (moving is CommandGroup &&
+            (identical(moving, command) || _groupContains(moving, command))) {
+          return false;
+        }
+        return true;
+      },
+      onAcceptWithDetails: (details) => _moveInto(details.data),
+      builder: (context, candidates, rejected) => Container(
+        decoration: candidates.isEmpty
+            ? null
+            : BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: colorScheme.primary, width: 2),
+                color: colorScheme.primary.withAlpha(30),
+              ),
+        child: _isTimeoutCommand
+            ? _buildTimeoutRow(context, colorScheme)
+            : _buildGroup(context, colorScheme, type),
+      ),
+    );
+  }
+
+  /// A race of [named command, wait] is "run this command, stop it after N seconds".
+  /// Show it as one short row instead of a full group with two cards.
+  bool get _isTimeoutCommand =>
+      onRemoved != null &&
+      command is RaceCommandGroup &&
+      command.commands.length == 2 &&
+      command.commands[0] is NamedCommand &&
+      command.commands[1] is WaitCommand;
+
+  Widget _buildTimeoutRow(BuildContext context, ColorScheme colorScheme) {
+    return Row(
+      children: [
+        Tooltip(
+          message: 'Command with timeout: runs the command, then stops it '
+              'after the given time (saved as a race group)',
+          child: Icon(Icons.timer_outlined, color: colorScheme.primary),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          flex: 3,
+          child: NamedCommandWidget(
+            command: command.commands[0] as NamedCommand,
+            onUpdated: onUpdated,
+            undoStack: undoStack,
+            showButtons: false,
+          ),
+        ),
+        const SizedBox(width: 8),
+        SizedBox(
+          width: 130,
+          child: WaitCommandWidget(
+            command: command.commands[1] as WaitCommand,
+            onUpdated: onUpdated,
+            undoStack: undoStack,
+            showButtons: false,
+            label: 'Stop after (S)',
+          ),
+        ),
+        DuplicateCommandButton(onPressed: onDuplicateCommand),
+        Tooltip(
+          message: 'Remove Command',
+          waitDuration: const Duration(milliseconds: 500),
+          child: IconButton(
+            onPressed: onRemoved,
+            visualDensity: const VisualDensity(
+                horizontal: VisualDensity.minimumDensity,
+                vertical: VisualDensity.minimumDensity),
+            icon: Icon(Icons.delete, color: colorScheme.error),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGroup(
+      BuildContext context, ColorScheme colorScheme, String type) {
     return Column(
       children: [
         Row(
@@ -172,6 +283,7 @@ class CommandGroupWidget extends StatelessWidget {
                       index: index,
                       child: const Icon(Icons.drag_handle),
                     ),
+                    _buildMoveHandle(index),
                     const SizedBox(width: 8),
                     Expanded(
                       child: PathCommandWidget(
@@ -208,6 +320,7 @@ class CommandGroupWidget extends StatelessWidget {
                     index: index,
                     child: const Icon(Icons.drag_handle),
                   ),
+                  _buildMoveHandle(index),
                   const SizedBox(width: 8),
                   Expanded(child: _buildSubCommand(index)),
                 ],
@@ -238,6 +351,54 @@ class CommandGroupWidget extends StatelessWidget {
         ));
       },
     );
+  }
+
+  /// Drag this onto another group to move the command there
+  Widget _buildMoveHandle(int index) {
+    return Draggable<_CommandDragData>(
+      data: _CommandDragData(command, index, onUpdated),
+      feedback: Material(
+        elevation: 6,
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Text(_commandLabel(command.commands[index])),
+        ),
+      ),
+      child: const Tooltip(
+        message: 'Drag onto another group to move this command into it',
+        waitDuration: Duration(milliseconds: 500),
+        child: Padding(
+          padding: EdgeInsets.only(left: 4),
+          child: Icon(Icons.open_with, size: 18),
+        ),
+      ),
+    );
+  }
+
+  void _moveInto(_CommandDragData data) {
+    final source = data.sourceGroup;
+    final index = data.index;
+    if (index >= source.commands.length) return;
+
+    undoStack.add(Change(
+      (
+        CommandGroup.cloneCommandsList(source.commands),
+        CommandGroup.cloneCommandsList(command.commands),
+      ),
+      () {
+        final moved = source.commands.removeAt(index);
+        command.commands.add(moved);
+        data.onSourceUpdated?.call();
+        onUpdated?.call();
+      },
+      (oldValue) {
+        source.commands = CommandGroup.cloneCommandsList(oldValue.$1);
+        command.commands = CommandGroup.cloneCommandsList(oldValue.$2);
+        data.onSourceUpdated?.call();
+        onUpdated?.call();
+      },
+    ));
   }
 
   Widget _buildSubCommand(int cmdIndex) {

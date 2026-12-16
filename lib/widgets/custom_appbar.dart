@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:window_manager/window_manager.dart';
+import 'package:pathplanner/widgets/renamable_title.dart';
 import 'package:pathplanner/widgets/window_buttons.dart';
 
 class CustomAppBar extends AppBar {
@@ -23,12 +24,24 @@ class CustomAppBar extends AppBar {
             child: Row(
               children: [
                 Expanded(
-                  child: _MoveWindowArea(
-                    child: Container(
-                      alignment: Alignment.centerLeft,
-                      child: titleWidget,
-                    ),
-                  ),
+                  child: titleWidget is RenamableTitle
+                      // An editable title must not be part of the draggable/double-click-to-maximize
+                      // area, otherwise selecting its text by double clicking resizes the window
+                      ? Stack(
+                          children: [
+                            const Positioned.fill(child: _MoveWindowArea()),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: titleWidget,
+                            ),
+                          ],
+                        )
+                      : _MoveWindowArea(
+                          child: Container(
+                            alignment: Alignment.centerLeft,
+                            child: titleWidget,
+                          ),
+                        ),
                 ),
               ],
             ),

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file/memory.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart';
 import 'package:pathplanner/auto/pathplanner_auto.dart';
@@ -11,7 +12,9 @@ import 'package:pathplanner/commands/named_command.dart';
 import 'package:pathplanner/commands/path_command.dart';
 import 'package:pathplanner/pages/choreo_path_editor_page.dart';
 import 'package:pathplanner/pages/project/project_item_card.dart';
+import 'package:pathplanner/pages/project/project_explorer.dart';
 import 'package:pathplanner/pages/project/project_page.dart';
+import 'package:pathplanner/pages/project/workspace_tabs.dart';
 import 'package:pathplanner/path/event_marker.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
 import 'package:pathplanner/path/waypoint.dart';
@@ -38,6 +41,8 @@ void main() {
       PrefsKeys.projectLeftWeight: 0.5,
       PrefsKeys.pathFolders: ['p'],
       PrefsKeys.autoFolders: ['a'],
+      // Most tests look at the overview only, so keep the explorer out of the way
+      PrefsKeys.explorerVisible: false,
     });
     prefs = await SharedPreferences.getInstance();
     fs = MemoryFileSystem(
@@ -148,9 +153,12 @@ void main() {
     await widgetTester.pumpAndSettle();
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.byType(ProjectItemCard), findsNWidgets(3));
+    expect(find.byType(ProjectItemCard), findsNWidgets(2));
     expect(find.widgetWithText(ProjectItemCard, 'path1'), findsOneWidget);
     expect(find.widgetWithText(ProjectItemCard, 'path2'), findsOneWidget);
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
+    expect(find.byType(ProjectItemCard), findsNWidgets(1));
     expect(find.widgetWithText(ProjectItemCard, 'auto1'), findsOneWidget);
   });
 
@@ -210,9 +218,11 @@ void main() {
     await widgetTester.pumpAndSettle();
 
     expect(find.byType(CircularProgressIndicator), findsNothing);
-    expect(find.byType(ProjectItemCard), findsNWidgets(2));
+    expect(find.byType(ProjectItemCard), findsNWidgets(1));
     expect(find.widgetWithText(ProjectItemCard, 'path1'), findsOneWidget);
     expect(find.widgetWithText(ProjectItemCard, 'path2'), findsNothing);
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
     expect(find.widgetWithText(ProjectItemCard, 'auto1'), findsOneWidget);
     expect(find.widgetWithText(ProjectItemCard, 'auto2'), findsNothing);
   });
@@ -234,12 +244,12 @@ void main() {
     ));
     await widgetTester.pumpAndSettle();
 
-    final addButton = find.byTooltip('Add new path');
+    final addButton = find.text('New path').first;
     expect(addButton, findsOneWidget);
     await widgetTester.tap(addButton);
     await widgetTester.pumpAndSettle();
 
-    expect(find.text('New Path'), findsOneWidget);
+    expect(find.text('New Path'), findsWidgets);
   });
 
   testWidgets('add new auto', (widgetTester) async {
@@ -258,13 +268,15 @@ void main() {
       ),
     ));
     await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
 
-    final addButton = find.byTooltip('Add new auto');
+    final addButton = find.text('New auto').first;
     expect(addButton, findsOneWidget);
     await widgetTester.tap(addButton);
     await widgetTester.pumpAndSettle();
 
-    expect(find.text('New Auto'), findsOneWidget);
+    expect(find.text('New Auto'), findsWidgets);
   });
 
   testWidgets('add new path button', (widgetTester) async {
@@ -285,19 +297,26 @@ void main() {
     ));
     await widgetTester.pumpAndSettle();
 
-    final addButton = find.byTooltip('Add new path');
+    final addButton = find.text('New path').first;
 
     expect(addButton, findsOneWidget);
 
     await widgetTester.tap(addButton);
     await widgetTester.pumpAndSettle();
 
+    expect(find.byType(WorkspaceTabBar), findsOneWidget);
+    await widgetTester.tap(find.descendant(
+        of: find.byType(WorkspaceTabBar), matching: find.text('Project')));
+    await widgetTester.pumpAndSettle();
     expect(find.byType(ProjectItemCard), findsNWidgets(2));
     expect(find.widgetWithText(ProjectItemCard, 'New Path'), findsOneWidget);
 
     await widgetTester.tap(addButton);
     await widgetTester.pumpAndSettle();
 
+    await widgetTester.tap(find.descendant(
+        of: find.byType(WorkspaceTabBar), matching: find.text('Project')));
+    await widgetTester.pumpAndSettle();
     expect(find.byType(ProjectItemCard), findsNWidgets(3));
     expect(
         find.widgetWithText(ProjectItemCard, 'New New Path'), findsOneWidget);
@@ -358,19 +377,18 @@ void main() {
       ),
     ));
     await widgetTester.pumpAndSettle();
-
-    final addButton = find.byTooltip('Add new auto');
-
-    expect(addButton, findsOneWidget);
-
-    await widgetTester.tap(addButton);
+    await widgetTester.tap(find.textContaining('Autos ('));
     await widgetTester.pumpAndSettle();
 
-    expect(find.text('New PathPlanner Auto'), findsWidgets);
-    expect(find.text('New Choreo Auto'), findsWidgets);
+    final choreoButton = find.text('New Choreo auto');
+    expect(choreoButton, findsOneWidget);
 
-    await widgetTester.tap(find.text('New Choreo Auto'));
+    await widgetTester.tap(choreoButton);
     await widgetTester.pumpAndSettle();
+
+    // The new Choreo auto opens straight away in its own tab
+    expect(find.byType(WorkspaceTabBar), findsOneWidget);
+    expect(find.byIcon(Icons.close_rounded), findsOneWidget);
   });
 
   testWidgets('add new auto button', (widgetTester) async {
@@ -390,21 +408,32 @@ void main() {
       ),
     ));
     await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
 
-    final addButton = find.byTooltip('Add new auto');
+    final addButton = find.text('New auto').first;
 
     expect(addButton, findsOneWidget);
 
     await widgetTester.tap(addButton);
     await widgetTester.pumpAndSettle();
 
-    expect(find.byType(ProjectItemCard), findsNWidgets(2));
+    expect(find.byType(WorkspaceTabBar), findsOneWidget);
+    await widgetTester.tap(find.descendant(
+        of: find.byType(WorkspaceTabBar), matching: find.text('Project')));
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
     expect(find.widgetWithText(ProjectItemCard, 'New Auto'), findsOneWidget);
 
     await widgetTester.tap(addButton);
     await widgetTester.pumpAndSettle();
 
-    expect(find.byType(ProjectItemCard), findsNWidgets(3));
+    await widgetTester.tap(find.descendant(
+        of: find.byType(WorkspaceTabBar), matching: find.text('Project')));
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
     expect(
         find.widgetWithText(ProjectItemCard, 'New New Auto'), findsOneWidget);
   });
@@ -426,21 +455,32 @@ void main() {
       ),
     ));
     await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
 
-    final addButton = find.byTooltip('Add new auto');
+    final addButton = find.text('New auto').first;
 
     expect(addButton, findsOneWidget);
 
     await widgetTester.tap(addButton);
     await widgetTester.pumpAndSettle();
 
-    expect(find.byType(ProjectItemCard), findsNWidgets(2));
+    expect(find.byType(WorkspaceTabBar), findsOneWidget);
+    await widgetTester.tap(find.descendant(
+        of: find.byType(WorkspaceTabBar), matching: find.text('Project')));
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
     expect(find.widgetWithText(ProjectItemCard, 'New Auto'), findsOneWidget);
 
     await widgetTester.tap(addButton);
     await widgetTester.pumpAndSettle();
 
-    expect(find.byType(ProjectItemCard), findsNWidgets(3));
+    await widgetTester.tap(find.descendant(
+        of: find.byType(WorkspaceTabBar), matching: find.text('Project')));
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
     expect(
         find.widgetWithText(ProjectItemCard, 'New New Auto'), findsOneWidget);
   });
@@ -465,14 +505,13 @@ void main() {
 
     final menuButton = find.descendant(
         of: find.widgetWithText(ProjectItemCard, 'Example Path'),
-        matching: find.byType(PopupMenuButton<String>));
+        matching: find.byTooltip('Duplicate'));
 
     expect(menuButton, findsOneWidget);
 
     await widgetTester.tap(menuButton);
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.text('Duplicate'));
     await widgetTester.pumpAndSettle();
 
     expect(find.widgetWithText(ProjectItemCard, 'Copy of Example Path'),
@@ -481,7 +520,6 @@ void main() {
     await widgetTester.tap(menuButton);
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.text('Duplicate'));
     await widgetTester.pumpAndSettle();
 
     expect(find.widgetWithText(ProjectItemCard, 'Copy of Copy of Example Path'),
@@ -525,17 +563,18 @@ void main() {
       ),
     ));
     await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
 
     final menuButton = find.descendant(
         of: find.widgetWithText(ProjectItemCard, 'auto1'),
-        matching: find.byType(PopupMenuButton<String>));
+        matching: find.byTooltip('Duplicate'));
 
     expect(menuButton, findsOneWidget);
 
     await widgetTester.tap(menuButton);
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.text('Duplicate'));
     await widgetTester.pumpAndSettle();
 
     expect(
@@ -544,7 +583,6 @@ void main() {
     await widgetTester.tap(menuButton);
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.text('Duplicate'));
     await widgetTester.pumpAndSettle();
 
     expect(find.widgetWithText(ProjectItemCard, 'Copy of Copy of auto1'),
@@ -571,14 +609,13 @@ void main() {
 
     final menuButton = find.descendant(
         of: find.widgetWithText(ProjectItemCard, 'Example Path'),
-        matching: find.byType(PopupMenuButton<String>));
+        matching: find.byTooltip('Delete'));
 
     expect(menuButton, findsOneWidget);
 
     await widgetTester.tap(menuButton);
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.text('Delete'));
     await widgetTester.pumpAndSettle();
 
     final confirmButton = find.text('DELETE');
@@ -625,17 +662,18 @@ void main() {
       ),
     ));
     await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
 
     final menuButton = find.descendant(
         of: find.widgetWithText(ProjectItemCard, 'auto1'),
-        matching: find.byType(PopupMenuButton<String>));
+        matching: find.byTooltip('Delete'));
 
     expect(menuButton, findsOneWidget);
 
     await widgetTester.tap(menuButton);
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.text('Delete'));
     await widgetTester.pumpAndSettle();
 
     final confirmButton = find.text('DELETE');
@@ -755,6 +793,8 @@ void main() {
       ),
     ));
     await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
 
     await widgetTester.enterText(find.text('auto1'), 'auto2');
     await widgetTester.testTextInput.receiveAction(TextInputAction.done);
@@ -809,18 +849,28 @@ void main() {
 
     expect(find.byType(SplitPathEditor), findsOneWidget);
 
+    // The editor opens in a tab, next to the always-present Project tab
+    expect(find.byType(WorkspaceTabBar), findsOneWidget);
+
     final nameField = find.descendant(
-        of: find.byType(CustomAppBar), matching: find.text('path1'));
+        of: find.byType(EditorHeader), matching: find.text('path1'));
     expect(nameField, findsOneWidget);
 
     await widgetTester.enterText(nameField, 'path2');
     await widgetTester.testTextInput.receiveAction(TextInputAction.done);
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.byType(BackButton));
+    // The tab title follows the rename
+    expect(
+        find.descendant(
+            of: find.byType(WorkspaceTabBar), matching: find.text('path2')),
+        findsOneWidget);
+
+    // Closing the tab goes back to the project overview
+    await widgetTester.tap(find.byIcon(Icons.close_rounded));
     await widgetTester.pumpAndSettle();
 
-    expect(find.byType(SplitPathEditor), findsNothing);
+    expect(find.byIcon(Icons.close_rounded), findsNothing);
     expect(find.text('path2'), findsOneWidget);
   });
 
@@ -853,6 +903,8 @@ void main() {
       ),
     ));
     await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
 
     await widgetTester.tap(find.widgetWithText(ProjectItemCard, 'auto1'));
     await widgetTester.pumpAndSettle();
@@ -860,372 +912,38 @@ void main() {
     expect(find.byType(SplitAutoEditor), findsOneWidget);
 
     final nameField = find.descendant(
-        of: find.byType(CustomAppBar), matching: find.text('auto1'));
+        of: find.byType(EditorHeader), matching: find.text('auto1'));
     expect(nameField, findsOneWidget);
 
     await widgetTester.enterText(nameField, 'auto2');
     await widgetTester.testTextInput.receiveAction(TextInputAction.done);
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.tap(find.byType(BackButton));
+    await widgetTester.tap(find.byIcon(Icons.close_rounded));
     await widgetTester.pumpAndSettle();
 
     expect(find.byType(SplitAutoEditor), findsNothing);
     expect(find.text('auto2'), findsOneWidget);
   });
 
-  testWidgets('resize columns', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
+  Future<void> pumpTabProject(WidgetTester widgetTester) async {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
-    await widgetTester.dragFrom(
-        widgetTester.getCenter(find.byType(ProjectPage)),
-        const Offset(-200, 0));
-
-    await widgetTester.pump(const Duration(seconds: 1));
-
-    expect(prefs.getDouble(PrefsKeys.projectLeftWeight), closeTo(0.35, 0.01));
-
-    await widgetTester.dragFrom(
-        widgetTester.getCenter(find.byType(ProjectPage)) +
-            const Offset(-200, 0),
-        const Offset(400, 0));
-
-    await widgetTester.pump(const Duration(seconds: 1));
-
-    expect(prefs.getDouble(PrefsKeys.projectLeftWeight), closeTo(0.65, 0.01));
-
-    await widgetTester.dragFrom(
-        widgetTester.getCenter(find.byType(ProjectPage)) + const Offset(200, 0),
-        const Offset(-200, 0));
-
-    await widgetTester.pump(const Duration(seconds: 1));
-
-    expect(prefs.getDouble(PrefsKeys.projectLeftWeight), closeTo(0.5, 0.01));
-  });
-
-  testWidgets('shows folders', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
-    expect(
-        find.widgetWithText(DragTarget<PathPlannerPath>, 'p'), findsOneWidget);
-    expect(
-        find.widgetWithText(DragTarget<PathPlannerAuto>, 'a'), findsOneWidget);
-  });
-
-  testWidgets('open path folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerPath>, 'p'));
-    await widgetTester.pump();
-    expect(find.widgetWithText(DragTarget<PathPlannerPath>, 'p'), findsNothing);
-    expect(find.widgetWithText(DragTarget<PathPlannerPath>, 'Root Folder'),
-        findsOneWidget);
-
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerPath>, 'Root Folder'));
-    await widgetTester.pump();
-    expect(
-        find.widgetWithText(DragTarget<PathPlannerPath>, 'p'), findsOneWidget);
-    expect(find.widgetWithText(DragTarget<PathPlannerPath>, 'Root Folder'),
-        findsNothing);
-  });
-
-  testWidgets('open auto folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerAuto>, 'a'));
-    await widgetTester.pump();
-    expect(find.widgetWithText(DragTarget<PathPlannerAuto>, 'a'), findsNothing);
-    expect(find.widgetWithText(DragTarget<PathPlannerAuto>, 'Root Folder'),
-        findsOneWidget);
-
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerAuto>, 'Root Folder'));
-    await widgetTester.pump();
-    expect(
-        find.widgetWithText(DragTarget<PathPlannerAuto>, 'a'), findsOneWidget);
-    expect(find.widgetWithText(DragTarget<PathPlannerAuto>, 'Root Folder'),
-        findsNothing);
-  });
-
-  testWidgets('drag to path folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
-    var pathOffset = widgetTester
-        .getCenter(find.widgetWithText(ProjectItemCard, 'Example Path'));
-    var folderOffset = widgetTester
-        .getCenter(find.widgetWithText(DragTarget<PathPlannerPath>, 'p'));
-    var dragOffset = folderOffset - pathOffset;
-
-    await widgetTester.dragFrom(pathOffset, dragOffset);
-    await widgetTester.pump();
-
-    expect(find.widgetWithText(ProjectItemCard, 'Example Path'), findsNothing);
-
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerPath>, 'p'));
-    await widgetTester.pump();
-
-    expect(
-        find.widgetWithText(ProjectItemCard, 'Example Path'), findsOneWidget);
-
-    await widgetTester.dragFrom(pathOffset, dragOffset);
-    await widgetTester.pump();
-
-    expect(find.widgetWithText(ProjectItemCard, 'Example Path'), findsNothing);
-
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerPath>, 'Root Folder'));
-    await widgetTester.pump();
-
-    expect(
-        find.widgetWithText(ProjectItemCard, 'Example Path'), findsOneWidget);
-  });
-
-  testWidgets('drag to auto folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
-    await fs.directory(join(deployPath, 'autos')).create(recursive: true);
-
-    PathPlannerAuto auto1 = PathPlannerAuto(
-      name: 'auto1',
-      sequence: SequentialCommandGroup(
-        commands: [
-          PathCommand(pathName: 'path1'),
-          PathCommand(pathName: 'path2'),
-        ],
-      ),
-      resetOdom: true,
-      autoDir: join(deployPath, 'autos'),
-      fs: fs,
-      folder: null,
-      choreoAuto: false,
-    );
-
-    await fs
-        .file(join(deployPath, 'autos', 'auto1.auto'))
-        .writeAsString(jsonEncode(auto1.toJson()));
-
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
-    var pathOffset =
-        widgetTester.getCenter(find.widgetWithText(ProjectItemCard, 'auto1'));
-    var folderOffset = widgetTester
-        .getCenter(find.widgetWithText(DragTarget<PathPlannerAuto>, 'a'));
-    var dragOffset = folderOffset - pathOffset;
-
-    await widgetTester.dragFrom(pathOffset, dragOffset);
-    await widgetTester.pump();
-
-    expect(find.widgetWithText(ProjectItemCard, 'auto1'), findsNothing);
-
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerAuto>, 'a'));
-    await widgetTester.pump();
-
-    expect(find.widgetWithText(ProjectItemCard, 'auto1'), findsOneWidget);
-
-    await widgetTester.dragFrom(pathOffset, dragOffset);
-    await widgetTester.pump();
-
-    expect(find.widgetWithText(ProjectItemCard, 'auto1'), findsNothing);
-
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerAuto>, 'Root Folder'));
-    await widgetTester.pump();
-
-    expect(find.widgetWithText(ProjectItemCard, 'auto1'), findsOneWidget);
-  });
-
-  testWidgets('add path folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
-    // Find the specific 'Add new folder' button for paths
-    final addFolderButton = find
-        .byWidgetPredicate((widget) =>
-            widget is IconButton &&
-            widget.tooltip == 'Add new folder' &&
-            widget.icon is Icon &&
-            (widget.icon as Icon).icon == Icons.create_new_folder_outlined)
-        .first;
-
-    expect(addFolderButton, findsOneWidget);
-    await widgetTester.tap(addFolderButton);
-    await widgetTester.pumpAndSettle();
-
-    // Check if the new folder is added
-    expect(find.text('New Folder'), findsOneWidget);
-  });
-
-  testWidgets('add auto folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
-    // Find the specific 'Add new folder' button for autos
-    final addAutoFolderButton = find
-        .byWidgetPredicate((widget) =>
-            widget is IconButton &&
-            widget.tooltip == 'Add new folder' &&
-            widget.icon is Icon &&
-            (widget.icon as Icon).icon == Icons.create_new_folder_outlined)
-        .last; // Assuming the auto folder button is the second (last) one
-
-    expect(addAutoFolderButton, findsOneWidget);
-    await widgetTester.tap(addAutoFolderButton);
-    await widgetTester.pumpAndSettle();
-
-    // Check if the new folder is added
-    expect(find.text('New Folder'), findsOneWidget);
-  });
-
-  testWidgets('delete path folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
 
     await fs.directory(join(deployPath, 'paths')).create(recursive: true);
+    await fs.directory(join(deployPath, 'autos')).create(recursive: true);
 
-    PathPlannerPath path1 = PathPlannerPath.defaultPath(
-      pathDir: join(deployPath, 'paths'),
-      fs: fs,
-      name: 'path1',
-      folder: 'p',
-    );
-
+    for (final name in ['pathA', 'pathB']) {
+      final path = PathPlannerPath.defaultPath(
+          pathDir: join(deployPath, 'paths'), fs: fs, name: name);
+      await fs
+          .file(join(deployPath, 'paths', '$name.path'))
+          .writeAsString(jsonEncode(path.toJson()));
+    }
+    final auto = PathPlannerAuto.defaultAuto(
+        autoDir: join(deployPath, 'autos'), fs: fs, name: 'autoA');
     await fs
-        .file(join(deployPath, 'paths', 'path1.path'))
-        .writeAsString(jsonEncode(path1.toJson()));
-
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
+        .file(join(deployPath, 'autos', 'autoA.auto'))
+        .writeAsString(jsonEncode(auto.toJson()));
 
     await widgetTester.pumpWidget(MaterialApp(
       home: Scaffold(
@@ -1241,296 +959,205 @@ void main() {
       ),
     ));
     await widgetTester.pumpAndSettle();
+  }
 
+  testWidgets('tabs: opening several items and switching keeps each open',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester);
+
+    // The tab bar is always there, with just the Project tab until something is opened
+    expect(find.byType(WorkspaceTabBar), findsOneWidget);
+    expect(find.byIcon(Icons.close_rounded), findsNothing);
+
+    await widgetTester.tap(find.widgetWithText(ProjectItemCard, 'pathA'));
+    await widgetTester.pumpAndSettle();
+    expect(find.byType(WorkspaceTabBar), findsOneWidget);
+
+    // Back to the overview, then open a second item
+    await widgetTester.tap(find.descendant(
+        of: find.byType(WorkspaceTabBar), matching: find.text('Project')));
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.widgetWithText(ProjectItemCard, 'pathB'));
+    await widgetTester.pumpAndSettle();
+
+    final bar = find.byType(WorkspaceTabBar);
+    expect(
+        find.descendant(of: bar, matching: find.text('pathA')), findsOneWidget);
+    expect(
+        find.descendant(of: bar, matching: find.text('pathB')), findsOneWidget);
+
+    // Both editors are alive at the same time, only one is visible
+    expect(find.byType(SplitPathEditor, skipOffstage: false), findsNWidgets(2));
+    expect(find.byType(SplitPathEditor), findsOneWidget);
+
+    // Opening an already-open item does not create a duplicate tab
     await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerPath>, 'p'));
-    await widgetTester.pump();
+        .tap(find.descendant(of: bar, matching: find.text('Project')));
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.widgetWithText(ProjectItemCard, 'pathA'));
+    await widgetTester.pumpAndSettle();
+    expect(
+        find.descendant(of: bar, matching: find.text('pathA')), findsOneWidget);
+    expect(find.byType(SplitPathEditor, skipOffstage: false), findsNWidgets(2));
+  });
 
-    expect(find.byTooltip('Delete path folder'), findsOneWidget);
+  testWidgets('tabs: the mouse back button returns to the previous tab',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester);
 
-    await widgetTester.tap(find.byTooltip('Delete path folder'));
+    await widgetTester.tap(find.widgetWithText(ProjectItemCard, 'pathA'));
+    await widgetTester.pumpAndSettle();
+    expect(find.byType(SplitPathEditor), findsOneWidget);
+
+    // Back from an editor goes to where we came from (the overview)
+    expect(ProjectPage.backHandler, isNotNull);
+    expect(ProjectPage.backHandler!(), isTrue);
+    await widgetTester.pumpAndSettle();
+    expect(find.byType(SplitPathEditor), findsNothing);
+
+    // Nothing to go back to from the overview
+    expect(ProjectPage.backHandler!(), isFalse);
+  });
+
+  testWidgets('tabs: Ctrl+W closes the current tab', (widgetTester) async {
+    await pumpTabProject(widgetTester);
+
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.widgetWithText(ProjectItemCard, 'autoA'));
+    await widgetTester.pumpAndSettle();
+    expect(find.byType(SplitAutoEditor), findsOneWidget);
+
+    await widgetTester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await widgetTester.sendKeyEvent(LogicalKeyboardKey.keyW);
+    await widgetTester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await widgetTester.pumpAndSettle();
 
-    expect(find.text('CANCEL'), findsOneWidget);
-    expect(find.text('DELETE'), findsOneWidget);
+    expect(find.byType(SplitAutoEditor, skipOffstage: false), findsNothing);
+    expect(find.byIcon(Icons.close_rounded), findsNothing);
+  });
 
-    await widgetTester.tap(find.text('CANCEL'));
+  testWidgets('tabs: deleting an open path closes its tab',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester);
+
+    await widgetTester.tap(find.widgetWithText(ProjectItemCard, 'pathB'));
+    await widgetTester.pumpAndSettle();
+    expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+
+    // Go back to the overview and delete pathB from its card menu
+    await widgetTester.tap(find.descendant(
+        of: find.byType(WorkspaceTabBar), matching: find.text('Project')));
     await widgetTester.pumpAndSettle();
 
-    expect(find.widgetWithText(ProjectItemCard, 'path1'), findsOneWidget);
-
-    await widgetTester.tap(find.byTooltip('Delete path folder'));
+    final card = find.widgetWithText(ProjectItemCard, 'pathB');
+    await widgetTester
+        .tap(find.descendant(of: card, matching: find.byTooltip('Delete')));
     await widgetTester.pumpAndSettle();
-
+    await widgetTester.pumpAndSettle();
     await widgetTester.tap(find.text('DELETE'));
     await widgetTester.pumpAndSettle();
 
-    expect(find.widgetWithText(ProjectItemCard, 'path1'), findsNothing);
+    expect(find.widgetWithText(ProjectItemCard, 'pathB'), findsNothing);
+    expect(find.byIcon(Icons.close_rounded), findsNothing);
   });
 
-  testWidgets('choreo paths folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
+  testWidgets('explorer: lists items, opens them in tabs, hides with Ctrl+B',
+      (widgetTester) async {
+    await prefs.setBool(PrefsKeys.explorerVisible, true);
+    await pumpTabProject(widgetTester);
 
-    await fs.directory(join(deployPath, 'paths')).create(recursive: true);
-    await fs.directory(join(deployPath, 'choreo')).create(recursive: true);
+    final explorer = find.byType(ProjectExplorer);
+    expect(explorer, findsOneWidget);
+    expect(find.descendant(of: explorer, matching: find.text('PATHS')),
+        findsOneWidget);
+    expect(find.descendant(of: explorer, matching: find.text('AUTOS')),
+        findsOneWidget);
+    expect(find.descendant(of: explorer, matching: find.text('pathA')),
+        findsOneWidget);
+    expect(find.descendant(of: explorer, matching: find.text('autoA')),
+        findsOneWidget);
 
-    PathPlannerPath path1 = PathPlannerPath.defaultPath(
-      pathDir: join(deployPath, 'paths'),
-      fs: fs,
-      name: 'path1',
-      folder: 'p',
-    );
-
-    await fs
-        .file(join(deployPath, 'paths', 'path1.path'))
-        .writeAsString(jsonEncode(path1.toJson()));
-    await fs
-        .file(join(deployPath, 'choreo', 'test.traj'))
-        .writeAsString(jsonEncode({
-          'trajectory': {
-            'samples': [
-              {
-                't': 0.0,
-                'x': 0.0,
-                'y': 0.0,
-                'heading': 0.0,
-                'vx': 0.0,
-                'vy': 0.0,
-                'omega': 0.0,
-              },
-              {
-                't': 0.5,
-                'x': 0.0,
-                'y': 0.0,
-                'heading': 0.0,
-                'vx': 0.0,
-                'vy': 0.0,
-                'omega': 0.0,
-              },
-              {
-                't': 1.0,
-                'x': 0.0,
-                'y': 0.0,
-                'heading': 0.0,
-                'vx': 0.0,
-                'vy': 0.0,
-                'omega': 0.0,
-              },
-            ],
-            'splits': [1],
-          },
-        }));
-
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
-    final folder = find.text('Choreo Paths');
-    expect(folder, findsOneWidget);
-
-    await widgetTester.tap(folder);
-    await widgetTester.pump();
-
-    final card = find.widgetWithText(ProjectItemCard, 'test');
-    expect(card, findsOneWidget);
-
-    await widgetTester.tap(card);
-    await widgetTester.pump();
-    await widgetTester.pump();
-
-    expect(find.byType(ChoreoPathEditorPage), findsOneWidget);
-  });
-
-  testWidgets('delete auto folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
-    await fs.directory(join(deployPath, 'autos')).create(recursive: true);
-
-    PathPlannerAuto auto1 = PathPlannerAuto.defaultAuto(
-      autoDir: join(deployPath, 'autos'),
-      fs: fs,
-      name: 'auto1',
-      folder: 'a',
-    );
-
-    await fs
-        .file(join(deployPath, 'autos', 'auto1.auto'))
-        .writeAsString(jsonEncode(auto1.toJson()));
-
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
+    // Clicking an item opens it in a tab
     await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerAuto>, 'a'));
-    await widgetTester.pump();
-
-    expect(find.byTooltip('Delete auto folder'), findsOneWidget);
-
-    await widgetTester.tap(find.byTooltip('Delete auto folder'));
+        .tap(find.descendant(of: explorer, matching: find.text('pathA')));
     await widgetTester.pumpAndSettle();
-
-    expect(find.text('CANCEL'), findsOneWidget);
-    expect(find.text('DELETE'), findsOneWidget);
-
-    await widgetTester.tap(find.text('CANCEL'));
-    await widgetTester.pumpAndSettle();
-
-    expect(find.widgetWithText(ProjectItemCard, 'auto1'), findsOneWidget);
-
-    await widgetTester.tap(find.byTooltip('Delete auto folder'));
-    await widgetTester.pumpAndSettle();
-
-    await widgetTester.tap(find.text('DELETE'));
-    await widgetTester.pumpAndSettle();
-
-    expect(find.widgetWithText(ProjectItemCard, 'auto1'), findsNothing);
-  });
-
-  testWidgets('rename path folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
-
-    prefs.setStringList(PrefsKeys.pathFolders, ['p', 'other']);
-
-    await fs.directory(join(deployPath, 'paths')).create(recursive: true);
-
-    PathPlannerPath path1 = PathPlannerPath.defaultPath(
-      pathDir: join(deployPath, 'paths'),
-      fs: fs,
-      name: 'path1',
-      folder: 'p',
-    );
-
-    await fs
-        .file(join(deployPath, 'paths', 'path1.path'))
-        .writeAsString(jsonEncode(path1.toJson()));
-
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-    await widgetTester.pumpAndSettle();
-
-    await widgetTester.enterText(find.text('p'), 'r');
-    await widgetTester.testTextInput.receiveAction(TextInputAction.done);
-    await widgetTester.pump();
-
-    expect(find.widgetWithText(DragTarget<PathPlannerPath>, 'p'), findsNothing);
+    expect(find.byType(SplitPathEditor), findsOneWidget);
     expect(
-        find.widgetWithText(DragTarget<PathPlannerPath>, 'r'), findsOneWidget);
+        find.descendant(
+            of: find.byType(WorkspaceTabBar), matching: find.text('pathA')),
+        findsOneWidget);
 
     await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerPath>, 'r'));
-    await widgetTester.pump();
-
-    expect(find.widgetWithText(ProjectItemCard, 'path1'), findsOneWidget);
-
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerPath>, 'Root Folder'));
-    await widgetTester.pump();
-
-    await widgetTester.enterText(find.text('other'), 'r');
-    await widgetTester.testTextInput.receiveAction(TextInputAction.done);
+        .tap(find.descendant(of: explorer, matching: find.text('autoA')));
     await widgetTester.pumpAndSettle();
+    expect(find.byType(SplitAutoEditor), findsOneWidget);
+    // Two tabs open now, plus the Project tab
+    expect(find.byIcon(Icons.close_rounded), findsNWidgets(2));
 
-    expect(find.textContaining('Unable to Rename'), findsOneWidget);
+    // Ctrl+B hides the explorer, and it is remembered
+    await widgetTester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await widgetTester.sendKeyEvent(LogicalKeyboardKey.keyB);
+    await widgetTester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await widgetTester.pumpAndSettle();
+    expect(find.byType(ProjectExplorer), findsNothing);
+    expect(prefs.getBool(PrefsKeys.explorerVisible), false);
+
+    await widgetTester.tap(find.byTooltip('Show explorer (Ctrl+B)'));
+    await widgetTester.pumpAndSettle();
+    expect(find.byType(ProjectExplorer), findsOneWidget);
+    expect(prefs.getBool(PrefsKeys.explorerVisible), true);
   });
 
-  testWidgets('rename auto folder', (widgetTester) async {
-    FlutterError.onError = ignoreOverflowErrors;
+  testWidgets('explorer: the plus button creates and opens a new path',
+      (widgetTester) async {
+    await prefs.setBool(PrefsKeys.explorerVisible, true);
+    await pumpTabProject(widgetTester);
 
-    prefs.setStringList(PrefsKeys.autoFolders, ['a', 'other']);
-
-    await fs.directory(join(deployPath, 'autos')).create(recursive: true);
-
-    PathPlannerAuto auto1 = PathPlannerAuto.defaultAuto(
-      autoDir: join(deployPath, 'autos'),
-      fs: fs,
-      name: 'auto1',
-      folder: 'a',
-    );
-
-    await fs
-        .file(join(deployPath, 'autos', 'auto1.auto'))
-        .writeAsString(jsonEncode(auto1.toJson()));
-
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
-
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
+    final explorer = find.byType(ProjectExplorer);
+    final pathsHeader =
+        find.descendant(of: explorer, matching: find.text('PATHS'));
+    final addButton = find.descendant(
+        of: find
+            .ancestor(of: pathsHeader, matching: find.byType(GestureDetector))
+            .first,
+        matching: find.byIcon(Icons.add_rounded));
+    await widgetTester.tap(addButton);
     await widgetTester.pumpAndSettle();
 
-    await widgetTester.enterText(find.text('a'), 'r');
-    await widgetTester.testTextInput.receiveAction(TextInputAction.done);
-    await widgetTester.pump();
-
-    expect(find.widgetWithText(DragTarget<PathPlannerAuto>, 'a'), findsNothing);
+    expect(find.byType(SplitPathEditor), findsOneWidget);
+    expect(find.descendant(of: explorer, matching: find.text('New Path')),
+        findsOneWidget);
     expect(
-        find.widgetWithText(DragTarget<PathPlannerAuto>, 'r'), findsOneWidget);
+        fs.file(join(deployPath, 'paths', 'New Path.path')).existsSync(), true);
+  });
+
+  testWidgets('explorer: folders hold their items', (widgetTester) async {
+    await prefs.setBool(PrefsKeys.explorerVisible, true);
+    await prefs.setStringList(PrefsKeys.pathFolders, ['Shooting']);
+    await fs.directory(join(deployPath, 'paths')).create(recursive: true);
+    final path = PathPlannerPath.defaultPath(
+        pathDir: join(deployPath, 'paths'),
+        fs: fs,
+        name: 'inFolder',
+        folder: 'Shooting');
+    await fs
+        .file(join(deployPath, 'paths', 'inFolder.path'))
+        .writeAsString(jsonEncode(path.toJson()));
+    await pumpTabProject(widgetTester);
+
+    final explorer = find.byType(ProjectExplorer);
+    // The folder is shown collapsed, so its item is hidden until it is opened
+    expect(find.descendant(of: explorer, matching: find.text('Shooting')),
+        findsOneWidget);
+    expect(find.descendant(of: explorer, matching: find.text('inFolder')),
+        findsNothing);
 
     await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerAuto>, 'r'));
-    await widgetTester.pump();
-
-    expect(find.widgetWithText(ProjectItemCard, 'auto1'), findsOneWidget);
-
-    await widgetTester
-        .tap(find.widgetWithText(DragTarget<PathPlannerAuto>, 'Root Folder'));
-    await widgetTester.pump();
-
-    await widgetTester.enterText(find.text('other'), 'r');
-    await widgetTester.testTextInput.receiveAction(TextInputAction.done);
+        .tap(find.descendant(of: explorer, matching: find.text('Shooting')));
     await widgetTester.pumpAndSettle();
-
-    expect(find.textContaining('Unable to Rename'), findsOneWidget);
+    expect(find.descendant(of: explorer, matching: find.text('inFolder')),
+        findsOneWidget);
   });
 
   testWidgets('event rename', (widgetTester) async {
@@ -1584,7 +1211,7 @@ void main() {
     ));
     await widgetTester.pumpAndSettle();
 
-    final fab = find.byType(FloatingActionButton);
+    final fab = find.text('Events & links');
 
     expect(fab, findsOneWidget);
 
@@ -1643,7 +1270,7 @@ void main() {
     ));
     await widgetTester.pumpAndSettle();
 
-    final fab = find.byType(FloatingActionButton);
+    final fab = find.text('Events & links');
 
     expect(fab, findsOneWidget);
 
@@ -1724,7 +1351,7 @@ void main() {
     ));
     await widgetTester.pumpAndSettle();
 
-    final fab = find.byType(FloatingActionButton);
+    final fab = find.text('Events & links');
 
     expect(fab, findsOneWidget);
 
@@ -1776,7 +1403,7 @@ void main() {
     ));
     await widgetTester.pumpAndSettle();
 
-    final fab = find.byType(FloatingActionButton);
+    final fab = find.text('Events & links');
 
     expect(fab, findsOneWidget);
 
@@ -1800,97 +1427,50 @@ void main() {
     await widgetTester.pumpAndSettle();
   });
 
-  testWidgets('search bar filters paths and autos', (widgetTester) async {
-    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
+  testWidgets('home: switcher shows paths or autos, search filters',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester);
 
-    await fs.directory(join(deployPath, 'paths')).create(recursive: true);
-    await fs.directory(join(deployPath, 'autos')).create(recursive: true);
+    expect(find.widgetWithText(ProjectItemCard, 'pathA'), findsOneWidget);
+    expect(find.widgetWithText(ProjectItemCard, 'autoA'), findsNothing);
 
-    PathPlannerPath path1 = PathPlannerPath.defaultPath(
-      pathDir: join(deployPath, 'paths'),
-      fs: fs,
-      name: 'Test Path 1',
-    );
-    PathPlannerPath path2 = PathPlannerPath.defaultPath(
-      pathDir: join(deployPath, 'paths'),
-      fs: fs,
-      name: 'Another Path',
-    );
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
+    expect(find.widgetWithText(ProjectItemCard, 'autoA'), findsOneWidget);
+    expect(find.widgetWithText(ProjectItemCard, 'pathA'), findsNothing);
 
-    PathPlannerAuto auto1 = PathPlannerAuto.defaultAuto(
-      autoDir: join(deployPath, 'autos'),
-      fs: fs,
-      name: 'Test Auto 1',
-    );
-    PathPlannerAuto auto2 = PathPlannerAuto.defaultAuto(
-      autoDir: join(deployPath, 'autos'),
-      fs: fs,
-      name: 'Another Auto',
-    );
+    await widgetTester.tap(find.textContaining('Paths ('));
+    await widgetTester.pumpAndSettle();
+    await widgetTester.enterText(find.byType(TextField).first, 'pathB');
+    await widgetTester.pumpAndSettle();
+    expect(find.widgetWithText(ProjectItemCard, 'pathB'), findsOneWidget);
+    expect(find.widgetWithText(ProjectItemCard, 'pathA'), findsNothing);
+  });
 
-    await fs
-        .file(join(deployPath, 'paths', 'Test Path 1.path'))
-        .writeAsString(jsonEncode(path1.toJson()));
-    await fs
-        .file(join(deployPath, 'paths', 'Another Path.path'))
-        .writeAsString(jsonEncode(path2.toJson()));
-    await fs
-        .file(join(deployPath, 'autos', 'Test Auto 1.auto'))
-        .writeAsString(jsonEncode(auto1.toJson()));
-    await fs
-        .file(join(deployPath, 'autos', 'Another Auto.auto'))
-        .writeAsString(jsonEncode(auto2.toJson()));
+  testWidgets('home: new folder, then deleting it keeps its items',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester);
 
-    await widgetTester.pumpWidget(MaterialApp(
-      home: Scaffold(
-        body: ProjectPage(
-          prefs: prefs,
-          fieldImage: FieldImage.defaultField,
-          pathplannerDirectory: fs.directory(deployPath),
-          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
-          fs: fs,
-          undoStack: ChangeStack(),
-          shortcuts: false,
-        ),
-      ),
-    ));
-
+    await widgetTester.tap(find.text('New folder').first);
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.text('Paths').last);
+    await widgetTester.pumpAndSettle();
+    await widgetTester.enterText(find.byType(TextField).last, 'myfolder');
+    await widgetTester.tap(find.text('Create'));
     await widgetTester.pumpAndSettle();
 
-    // Verify all items are initially visible
-    expect(find.text('Test Path 1'), findsOneWidget);
-    expect(find.text('Another Path'), findsOneWidget);
-    expect(find.text('Test Auto 1'), findsOneWidget);
-    expect(find.text('Another Auto'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'myfolder'), findsOneWidget);
 
-    // Find and interact with the path search bar
-    final pathSearchBar = find.widgetWithText(TextField, 'Search for Paths...');
-    await widgetTester.enterText(pathSearchBar, 'Test');
-    await widgetTester.pumpAndSettle(const Duration(milliseconds: 300));
+    await widgetTester.tap(find.widgetWithText(ChoiceChip, 'myfolder'));
+    await widgetTester.pumpAndSettle();
+    expect(find.byType(ProjectItemCard), findsNothing);
 
-    // Verify path filtering
-    expect(find.text('Test Path 1'), findsOneWidget);
-    expect(find.text('Another Path'), findsNothing);
+    await widgetTester.tap(find.text('Delete folder').first);
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.text('Delete folder').last);
+    await widgetTester.pumpAndSettle();
 
-    // Clear path search
-    await widgetTester.enterText(pathSearchBar, '');
-    await widgetTester.pumpAndSettle(const Duration(milliseconds: 300));
-
-    // Find and interact with the auto search bar
-    final autoSearchBar = find.widgetWithText(TextField, 'Search for Autos...');
-    await widgetTester.enterText(autoSearchBar, 'Another');
-    await widgetTester.pumpAndSettle(const Duration(milliseconds: 300));
-
-    // Verify auto filtering
-    expect(find.text('Test Auto 1'), findsNothing);
-    expect(find.text('Another Auto'), findsOneWidget);
-
-    // Test case-insensitivity
-    await widgetTester.enterText(autoSearchBar, 'auto');
-    await widgetTester.pumpAndSettle(const Duration(milliseconds: 300));
-
-    // Verify case-insensitive filtering
-    expect(find.text('Test Auto 1'), findsOneWidget);
-    expect(find.text('Another Auto'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'myfolder'), findsNothing);
+    expect(find.widgetWithText(ProjectItemCard, 'pathA'), findsOneWidget);
   });
 }

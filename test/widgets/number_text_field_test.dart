@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pathplanner/widgets/number_text_field.dart';
 
 void main() {
+  _unitTests();
   testWidgets('enter text', (widgetTester) async {
     num? lastSubmit;
 
@@ -216,5 +217,55 @@ void main() {
     await widgetTester.pump();
 
     expect(lastSubmit, closeTo(-1.0, 0.01));
+  });
+}
+
+void _unitTests() {
+  testWidgets('imperial units are converted', (widgetTester) async {
+    num? lastSubmit;
+
+    await widgetTester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Column(children: [
+          NumberTextField(
+            key: const Key('len'),
+            initialValue: 0.0,
+            label: 'Width (M)',
+            onSubmitted: (value) => lastSubmit = value,
+          ),
+          NumberTextField(
+            key: const Key('mass'),
+            initialValue: 0.0,
+            label: 'Mass (KG)',
+            onSubmitted: (value) => lastSubmit = value,
+          ),
+        ]),
+      ),
+    ));
+
+    final len = find.descendant(
+        of: find.byKey(const Key('len')), matching: find.byType(TextField));
+    final mass = find.descendant(
+        of: find.byKey(const Key('mass')), matching: find.byType(TextField));
+
+    await widgetTester.enterText(len, '2in');
+    await widgetTester.testTextInput.receiveAction(TextInputAction.done);
+    await widgetTester.pump();
+    expect(lastSubmit, closeTo(0.0508, 1e-9));
+
+    await widgetTester.enterText(len, '5ft+3in');
+    await widgetTester.testTextInput.receiveAction(TextInputAction.done);
+    await widgetTester.pump();
+    expect(lastSubmit, closeTo(1.6002, 1e-9));
+
+    await widgetTester.enterText(len, '30cm');
+    await widgetTester.testTextInput.receiveAction(TextInputAction.done);
+    await widgetTester.pump();
+    expect(lastSubmit, closeTo(0.3, 1e-9));
+
+    await widgetTester.enterText(mass, '150lb');
+    await widgetTester.testTextInput.receiveAction(TextInputAction.done);
+    await widgetTester.pump();
+    expect(lastSubmit, closeTo(68.0388555, 1e-6));
   });
 }

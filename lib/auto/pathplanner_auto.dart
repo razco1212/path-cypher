@@ -115,7 +115,11 @@ class PathPlannerAuto {
     File autoFile = fs.file(join(autoDir, '${this.name}.auto'));
 
     if (autoFile.existsSync()) {
-      autoFile.rename(join(autoDir, '$name.auto'));
+      try {
+        autoFile.renameSync(join(autoDir, '$name.auto'));
+      } catch (ex, stack) {
+        Log.error('Failed to rename ${this.name}.auto', ex, stack);
+      }
     }
     this.name = name;
     lastModified = DateTime.now().toUtc();
@@ -125,7 +129,11 @@ class PathPlannerAuto {
     File autoFile = fs.file(join(autoDir, '$name.auto'));
 
     if (autoFile.existsSync()) {
-      autoFile.delete();
+      try {
+        autoFile.deleteSync();
+      } catch (ex, stack) {
+        Log.error('Failed to delete $name.auto', ex, stack);
+      }
     }
   }
 
@@ -133,7 +141,7 @@ class PathPlannerAuto {
     try {
       File autoFile = fs.file(join(autoDir, '$name.auto'));
       const JsonEncoder encoder = JsonEncoder.withIndent('  ');
-      autoFile.writeAsString(encoder.convert(this));
+      autoFile.writeAsStringSync(encoder.convert(this));
       lastModified = DateTime.now().toUtc();
       Log.debug('Saved "$name.auto"');
     } catch (ex, stack) {

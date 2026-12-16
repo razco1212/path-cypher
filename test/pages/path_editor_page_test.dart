@@ -67,6 +67,35 @@ void main() {
     expect(name, 'renamed');
   });
 
+  testWidgets('shows which autos use the path', (widgetTester) async {
+    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
+
+    Future<void> pumpWith(List<String> autos) async {
+      await widgetTester.pumpWidget(MaterialApp(
+        home: PathEditorPage(
+          prefs: prefs,
+          path: path,
+          fieldImage: FieldImage.defaultField,
+          onRenamed: (value) => name = value,
+          undoStack: undoStack,
+          shortcuts: false,
+          usedByAutos: autos,
+        ),
+      ));
+    }
+
+    await pumpWith([]);
+    expect(find.textContaining('used by'), findsNothing);
+    expect(find.textContaining('shared by'), findsNothing);
+
+    await pumpWith(['Auto A']);
+    expect(find.textContaining('used by the auto: Auto A'), findsOneWidget);
+
+    await pumpWith(['Auto A', 'Auto B']);
+    expect(find.textContaining('shared by 2 autos: Auto A, Auto B'),
+        findsOneWidget);
+  });
+
   testWidgets('back button', (widgetTester) async {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
