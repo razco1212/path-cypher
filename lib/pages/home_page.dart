@@ -704,11 +704,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
 
     // Find the deploy folder (src/main/deploy for most WPILib projects, but a deploy
     // folder in the project root is also supported)
-    setState(() {
-      final deployDir = resolveDeployDirectory(fs, projectDir);
-      _pathplannerDir = fs.directory(join(deployDir.path, 'pathplanner'));
-      _choreoDir = fs.directory(join(deployDir.path, 'choreo'));
-    });
+    final deployDir = resolveDeployDirectory(fs, projectDir);
+    _pathplannerDir = fs.directory(join(deployDir.path, 'pathplanner'));
+    _choreoDir = fs.directory(join(deployDir.path, 'choreo'));
 
     await _pathplannerDir.create(recursive: true);
 
@@ -730,11 +728,15 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       ProjectPage.events.clear();
     }
 
+    // Load this project's settings (folders, robot config) BEFORE showing the project
+    // page. The page reads the folder list once when it is created, so loading them
+    // afterwards left it with the previous project's (often empty) folders.
+    await _loadProjectSettingsFromFile(fs.directory(projectDir));
+
+    if (!mounted) return;
     setState(() {
       _projectDir = fs.directory(projectDir);
     });
-
-    await _loadProjectSettingsFromFile(_projectDir!);
   }
 
   Future<void> _loadFieldImages() async {
