@@ -518,10 +518,19 @@ class _AppSettingsState extends State<AppSettings> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: _teamColor,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(4),
+                  borderRadius: BorderRadius.circular(8),
                 ),
               ),
-              child: Container(),
+              child: Text(
+                '#${_teamColor.toARGB32().toRadixString(16).substring(2).toUpperCase()}  ·  click to change',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: _teamColor.computeLuminance() > 0.5
+                      ? Colors.black
+                      : Colors.white,
+                ),
+              ),
             ),
           ),
         ),
