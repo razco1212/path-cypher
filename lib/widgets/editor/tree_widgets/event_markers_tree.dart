@@ -188,9 +188,10 @@ class _EventMarkersTreeState extends State<EventMarkersTree> {
                 buttonStyleData: ButtonStyleData(
                   padding: const EdgeInsets.only(right: 12),
                   decoration: BoxDecoration(
+                    color: colorScheme.surfaceContainerHigh,
                     borderRadius: BorderRadius.circular(8),
                     border: Border.all(
-                      color: colorScheme.onSurface,
+                      color: colorScheme.outline,
                     ),
                   ),
                   height: 42,
