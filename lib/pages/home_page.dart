@@ -5,6 +5,7 @@ import 'package:file/file.dart';
 import 'package:file/local.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:pathplanner/util/deploy_dir.dart';
 import 'package:flutter/services.dart';
 import 'package:macos_secure_bookmarks/macos_secure_bookmarks.dart';
 import 'package:path/path.dart';
@@ -701,18 +702,12 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       widget.prefs.setString(PrefsKeys.macOSBookmark, bookmark);
     }
 
-    // Check if WPILib project
+    // Find the deploy folder (src/main/deploy for most WPILib projects, but a deploy
+    // folder in the project root is also supported)
     setState(() {
-      if (fs.file(join(projectDir, 'build.gradle')).existsSync()) {
-        _pathplannerDir = fs.directory(
-            join(projectDir, 'src', 'main', 'deploy', 'pathplanner'));
-        _choreoDir =
-            fs.directory(join(projectDir, 'src', 'main', 'deploy', 'choreo'));
-      } else {
-        _pathplannerDir =
-            fs.directory(join(projectDir, 'deploy', 'pathplanner'));
-        _choreoDir = fs.directory(join(projectDir, 'deploy', 'choreo'));
-      }
+      final deployDir = resolveDeployDirectory(fs, projectDir);
+      _pathplannerDir = fs.directory(join(deployDir.path, 'pathplanner'));
+      _choreoDir = fs.directory(join(deployDir.path, 'choreo'));
     });
 
     await _pathplannerDir.create(recursive: true);
