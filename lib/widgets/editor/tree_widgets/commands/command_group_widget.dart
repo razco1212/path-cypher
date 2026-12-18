@@ -272,11 +272,16 @@ class CommandGroupWidget extends StatelessWidget {
             onExit: (event) => onPathCommandHovered?.call(null),
             key: Key('$index'),
             child: Card(
-              elevation: subCommandElevation,
-              color: colorScheme.primaryContainer,
+              elevation: 0,
+              color: colorScheme.primary.withValues(alpha: 0.10),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+                side: BorderSide(
+                    color: colorScheme.primary.withValues(alpha: 0.55)),
+              ),
               child: Padding(
                 padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 16.0),
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 10.0),
                 child: Row(
                   children: [
                     ReorderableDragStartListener(
@@ -307,13 +312,16 @@ class CommandGroupWidget extends StatelessWidget {
           );
         } else {
           return Card(
-            elevation: subCommandElevation,
-            color: colorScheme.surface,
-            surfaceTintColor: colorScheme.surfaceTint,
+            elevation: 0,
+            color: colorScheme.surfaceContainer,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: BorderSide(color: colorScheme.outlineVariant),
+            ),
             key: Key('$index'),
             child: Padding(
               padding:
-                  const EdgeInsets.symmetric(horizontal: 8, vertical: 16.0),
+                  const EdgeInsets.symmetric(horizontal: 8, vertical: 10.0),
               child: Row(
                 children: [
                   ReorderableDragStartListener(

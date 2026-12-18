@@ -34,21 +34,21 @@ class RuntimeDisplay extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4.0, horizontal: 8.0),
         decoration: BoxDecoration(
           color: isNoSignificantChange
-              ? Colors.grey[100]
+              ? Colors.grey.withValues(alpha: 0.16)
               : isShortened
-                  ? Colors.green[100]
+                  ? Colors.green.withValues(alpha: 0.16)
                   : isMinorIncrease
-                      ? Colors.orange[100]
-                      : Colors.red[100],
+                      ? Colors.orange.withValues(alpha: 0.16)
+                      : Colors.red.withValues(alpha: 0.16),
           borderRadius: BorderRadius.circular(4.0),
           border: Border.all(
             color: isNoSignificantChange
-                ? Colors.grey[300]!
+                ? Colors.grey.withValues(alpha: 0.4)
                 : isShortened
-                    ? Colors.green[200]!
+                    ? Colors.green.withValues(alpha: 0.5)
                     : isMinorIncrease
-                        ? Colors.orange[200]!
-                        : Colors.red[200]!,
+                        ? Colors.orange.withValues(alpha: 0.5)
+                        : Colors.red.withValues(alpha: 0.5),
             width: 1.0,
           ),
         ),
@@ -67,12 +67,12 @@ class RuntimeDisplay extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     color: isNoSignificantChange
-                        ? Colors.grey[800]
+                        ? Colors.grey[200]
                         : isShortened
-                            ? Colors.green[800]
+                            ? Colors.green[200]
                             : isMinorIncrease
-                                ? Colors.orange[800]
-                                : Colors.red[800],
+                                ? Colors.orange[200]
+                                : Colors.red[200],
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -83,10 +83,10 @@ class RuntimeDisplay extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       color: isShortened
-                          ? Colors.green[700]
+                          ? Colors.green[300]
                           : isMinorIncrease
-                              ? Colors.orange[700]
-                              : Colors.red[700],
+                              ? Colors.orange[300]
+                              : Colors.red[300],
                     ),
                   ),
                 ],
@@ -110,10 +110,10 @@ class RuntimeDisplay extends StatelessWidget {
                               ? Icons.arrow_forward
                               : Icons.arrow_upward,
                       color: isShortened
-                          ? Colors.green[700]
+                          ? Colors.green[300]
                           : isMinorIncrease
-                              ? Colors.orange[700]
-                              : Colors.red[700],
+                              ? Colors.orange[300]
+                              : Colors.red[300],
                       size: 16.0,
                     ),
                   ),
