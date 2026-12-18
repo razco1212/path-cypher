@@ -24,6 +24,10 @@ import 'package:pathplanner/widgets/number_text_field.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:undo/undo.dart';
 
+Offset _fieldOrigin(WidgetTester t) => t.getTopLeft(find
+    .byWidgetPredicate((w) => w is CustomPaint && w.painter is PathPainter)
+    .first);
+
 void main() {
   late PathPlannerPath path;
   late SharedPreferences prefs;
@@ -190,8 +194,7 @@ void main() {
             path.waypoints.first.anchor,
             PathPainter.scale,
             FieldImage.official(OfficialField.crescendo)) +
-        const Offset(48, 48) + // Add 48 for padding
-        const Offset(0.0, 23.0); // Some weird buffer going on
+        _fieldOrigin(widgetTester);
 
     var gesture = await widgetTester.startGesture(tapLocation,
         kind: PointerDeviceKind.mouse);
@@ -202,7 +205,8 @@ void main() {
 
     await gesture.removePointer();
     await widgetTester.pump();
-    gesture = await widgetTester.startGesture(const Offset(100, 100),
+    gesture = await widgetTester.startGesture(
+        _fieldOrigin(widgetTester) + const Offset(2, 2),
         kind: PointerDeviceKind.mouse);
     await widgetTester.pumpAndSettle();
 
@@ -227,8 +231,7 @@ void main() {
 
     var tapLocation = PathPainterUtil.pointToPixelOffset(
             const Translation2d(1.0, 1.0), PathPainter.scale, fieldImage) +
-        const Offset(48, 48) + // Add 48 for padding
-        const Offset(0.0, 23.0); // Some weird buffer going on
+        _fieldOrigin(widgetTester);
 
     await widgetTester.tapAt(tapLocation);
     await widgetTester.pump(kDoubleTapMinTime);
@@ -265,8 +268,7 @@ void main() {
     final startY = path.waypoints.last.anchor.y;
     var dragLocation = PathPainterUtil.pointToPixelOffset(
             path.waypoints.last.anchor, PathPainter.scale, fieldImage) +
-        const Offset(48, 48) + // Add 48 for padding
-        const Offset(0.0, 23.0); // Some weird buffer going on
+        _fieldOrigin(widgetTester);
     var meterPixels =
         PathPainterUtil.metersToPixels(1.0, PathPainter.scale, fieldImage);
 
@@ -318,8 +320,8 @@ void main() {
             targetPos + const Translation2d(0.5, 0.0),
             PathPainter.scale,
             fieldImage) +
-        const Offset(48, 48) + // Add 48 for padding
-        const Offset(0.0, 25.0); // Some weird buffer going on
+        _fieldOrigin(widgetTester) +
+        const Offset(2.0, 3.0);
     var halfMeterPixels =
         PathPainterUtil.metersToPixels(0.5, PathPainter.scale, fieldImage);
 
@@ -364,8 +366,8 @@ void main() {
             targetPos + const Translation2d(0.5, 0.0),
             PathPainter.scale,
             fieldImage) +
-        const Offset(48, 48) + // Add 48 for padding
-        const Offset(0.0, 25.0); // Some weird buffer going on
+        _fieldOrigin(widgetTester) +
+        const Offset(2.0, 3.0);
     var halfMeterPixels =
         PathPainterUtil.metersToPixels(0.5, PathPainter.scale, fieldImage);
 
@@ -411,8 +413,8 @@ void main() {
             targetPos + const Translation2d(0.5, 0.0),
             PathPainter.scale,
             fieldImage) +
-        const Offset(48, 48) + // Add 48 for padding
-        const Offset(2.0, 28.0); // Some weird buffer going on
+        _fieldOrigin(widgetTester) +
+        const Offset(2.0, 3.0);
     var halfMeterPixels =
         PathPainterUtil.metersToPixels(0.5, PathPainter.scale, fieldImage);
 

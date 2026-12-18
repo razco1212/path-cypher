@@ -133,13 +133,33 @@ class _SplitPathEditorState extends State<SplitPathEditor>
     super.dispose();
   }
 
+  /// The field fills only the space beside the side panel instead of being centered
+  /// under it, so it is not cropped / hidden behind the panel on wide windows.
+  Widget _fieldArea({required Widget child}) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final areas = _controller.areas;
+      final w0 = areas[0].weight ?? 0.5;
+      final w1 = areas[1].weight ?? 0.5;
+      final total = (w0 + w1) <= 0 ? 1.0 : (w0 + w1);
+      final treeFraction = (_treeOnRight ? w1 : w0) / total;
+      final inset = constraints.maxWidth * treeFraction;
+      return Padding(
+        padding: EdgeInsets.only(
+          left: _treeOnRight ? 0 : inset,
+          right: _treeOnRight ? inset : 0,
+        ),
+        child: Center(child: child),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     ColorScheme colorScheme = Theme.of(context).colorScheme;
 
     return Stack(
       children: [
-        Center(
+        _fieldArea(
           child: InteractiveViewer(
             maxScale: 10.0,
             child: GestureDetector(
@@ -491,6 +511,7 @@ class _SplitPathEditorState extends State<SplitPathEditor>
             axis: Axis.horizontal,
             controller: _controller,
             onWeightChange: () {
+              setState(() {});
               double? newWeight = _treeOnRight
                   ? _controller.areas[1].weight
                   : _controller.areas[0].weight;
