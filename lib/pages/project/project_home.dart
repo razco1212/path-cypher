@@ -95,12 +95,14 @@ class _ProjectHomeState extends State<ProjectHome> {
     final view = (_view == 2 && widget.choreoPaths.isEmpty) ? 0 : _view;
 
     final shownPaths = widget.paths
-        .where(
-            (p) => _matches(p.name) && (searching || p.folder == _pathFolder))
+        .where((p) =>
+            _matches(p.name) &&
+            (searching || _pathFolder == null || p.folder == _pathFolder))
         .toList();
     final shownAutos = widget.autos
-        .where(
-            (a) => _matches(a.name) && (searching || a.folder == _autoFolder))
+        .where((a) =>
+            _matches(a.name) &&
+            (searching || _autoFolder == null || a.folder == _autoFolder))
         .toList();
     final shownChoreo =
         widget.choreoPaths.where((c) => _matches(c.name)).toList();

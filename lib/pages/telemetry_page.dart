@@ -218,38 +218,40 @@ class _TelemetryPageState extends State<TelemetryPage> {
       );
     }
 
-    return Column(
+    // Field on the left, live graphs stacked on the right
+    return Row(
       children: [
         Expanded(
-          flex: 7,
           child: Stack(
             children: [
               Row(
                 mainAxisSize: MainAxisSize.max,
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  InteractiveViewer(
-                    clipBehavior: Clip.none,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Stack(
-                        children: [
-                          widget.fieldImage.getWidget(),
-                          Positioned.fill(
-                            child: CustomPaint(
-                              painter: TelemetryPainter(
-                                fieldImage: widget.fieldImage,
-                                robotSize: _robotSize,
-                                bumperOffset: _bumperOffset,
-                                currentPose: _currentPose,
-                                targetPose: _targetPose,
-                                currentPath: _currentPath,
-                                colorScheme: Theme.of(context).colorScheme,
-                                robotFeatures: _robotFeatures,
+                  Expanded(
+                    child: InteractiveViewer(
+                      clipBehavior: Clip.none,
+                      child: Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Stack(
+                          children: [
+                            widget.fieldImage.getWidget(),
+                            Positioned.fill(
+                              child: CustomPaint(
+                                painter: TelemetryPainter(
+                                  fieldImage: widget.fieldImage,
+                                  robotSize: _robotSize,
+                                  bumperOffset: _bumperOffset,
+                                  currentPose: _currentPose,
+                                  targetPose: _targetPose,
+                                  currentPath: _currentPath,
+                                  colorScheme: Theme.of(context).colorScheme,
+                                  robotFeatures: _robotFeatures,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -262,9 +264,9 @@ class _TelemetryPageState extends State<TelemetryPage> {
             ],
           ),
         ).animate().fade(duration: 300.ms, curve: Curves.easeInOut),
-        Expanded(
-          flex: 4,
-          child: Row(
+        SizedBox(
+          width: 480,
+          child: Column(
             children: [
               _buildGraph(
                 title: 'Robot Velocity',
@@ -431,9 +433,13 @@ class _TelemetryPageState extends State<TelemetryPage> {
     return Expanded(
       child: Card(
         clipBehavior: Clip.antiAlias,
-        margin: const EdgeInsets.fromLTRB(4.0, 0.0, 4.0, 4.0),
-        color: colorScheme.surface,
-        surfaceTintColor: colorScheme.surfaceTint,
+        margin: const EdgeInsets.fromLTRB(0, 8, 8, 0),
+        color: colorScheme.surfaceContainer,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colorScheme.outlineVariant),
+        ),
         child: Stack(
           children: [
             Center(

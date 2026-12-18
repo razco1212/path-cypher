@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -6,44 +7,112 @@ import 'package:pathplanner/auto/pathplanner_auto.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 
+/// One NT4 connection to a single address.
+class _Conn {
+  final String address;
+  late final NT4Client client;
+  late final NT4Subscription vel;
+  late final NT4Subscription currentPose;
+  late final NT4Subscription activePath;
+  late final NT4Subscription targetPose;
+  late final NT4Topic hotReloadPath;
+  late final NT4Topic hotReloadAuto;
+  bool connected = false;
+
+  _Conn(this.address, void Function(_Conn, bool) onStatus) {
+    client = NT4Client(
+      serverBaseAddress: address,
+      onConnect: () {
+        connected = true;
+        onStatus(this, true);
+      },
+      onDisconnect: () {
+        connected = false;
+        onStatus(this, false);
+      },
+    );
+    vel = client.subscribePeriodic('/PathPlanner/vel', 0.033);
+    currentPose = client.subscribePeriodic('/PathPlanner/currentPose', 0.033);
+    activePath = client.subscribeAllSamples('/PathPlanner/activePath');
+    targetPose = client.subscribePeriodic('/PathPlanner/targetPose', 0.033);
+    hotReloadPath = client.publishNewTopic(
+        '/PathPlanner/HotReload/hotReloadPath', NT4TypeStr.typeStr);
+    hotReloadAuto = client.publishNewTopic(
+        '/PathPlanner/HotReload/hotReloadAuto', NT4TypeStr.typeStr);
+  }
+}
+
 class PPLibTelemetry {
-  late NT4Client _client;
-  late NT4Subscription _velSub;
-  late NT4Subscription _currentPoseSub;
-  late NT4Subscription _activePathSub;
-  late NT4Subscription _targetPoseSub;
+  // The NT4 client can hang for a long time when its address is changed while it is
+  // still trying to reach an unreachable host (e.g. Simulator -> Robot -> Simulator
+  // left the page loading forever). So instead of re-pointing one client, there is one
+  // client per address and switching only changes which one is active.
+  final Map<String, _Conn> _conns = {};
+  late _Conn _active;
 
-  late NT4Topic _hotReloadPathTopic;
-  late NT4Topic _hotReloadAutoTopic;
-
-  bool _isConnected = false;
+  final StreamController<bool> _statusController =
+      StreamController<bool>.broadcast();
+  final StreamController<List<num>> _velController =
+      StreamController<List<num>>.broadcast();
+  final StreamController<Pose2d?> _poseController =
+      StreamController<Pose2d?>.broadcast();
+  final StreamController<List<Pose2d>?> _pathController =
+      StreamController<List<Pose2d>?>.broadcast();
+  final StreamController<Pose2d?> _targetController =
+      StreamController<Pose2d?>.broadcast();
 
   PPLibTelemetry({required String serverBaseAddress}) {
-    _client = NT4Client(
-      serverBaseAddress: serverBaseAddress,
-      onConnect: () => _isConnected = true,
-      onDisconnect: () => _isConnected = false,
-    );
+    _active = _connFor(serverBaseAddress);
+  }
 
-    _velSub = _client.subscribePeriodic('/PathPlanner/vel', 0.033);
-    _currentPoseSub =
-        _client.subscribePeriodic('/PathPlanner/currentPose', 0.033);
-    _activePathSub = _client.subscribeAllSamples('/PathPlanner/activePath');
-    _targetPoseSub =
-        _client.subscribePeriodic('/PathPlanner/targetPose', 0.033);
+  _Conn _connFor(String address) {
+    return _conns.putIfAbsent(address, () {
+      final conn = _Conn(address, (c, connected) {
+        if (identical(c, _active)) {
+          _statusController.add(connected);
+        }
+      });
+      bool isActive() => identical(conn, _active);
 
-    _hotReloadPathTopic = _client.publishNewTopic(
-        '/PathPlanner/HotReload/hotReloadPath', NT4TypeStr.typeStr);
-    _hotReloadAutoTopic = _client.publishNewTopic(
-        '/PathPlanner/HotReload/hotReloadAuto', NT4TypeStr.typeStr);
+      conn.vel.stream().listen((vels) {
+        if (isActive()) {
+          _velController.add((vels as List?)?.map((e) => e as num).toList() ??
+              [0, 0, 0, 0]);
+        }
+      });
+      conn.currentPose.stream().listen((pose) {
+        if (isActive()) {
+          _poseController.add((pose is List<int>)
+              ? Pose2d.fromBytes(Uint8List.fromList(pose))
+              : null);
+        }
+      });
+      conn.activePath.stream().listen((poses) {
+        if (isActive()) {
+          _pathController.add((poses is List<int>)
+              ? Pose2d.listFromBytes(Uint8List.fromList(poses))
+              : null);
+        }
+      });
+      conn.targetPose.stream().listen((pose) {
+        if (isActive()) {
+          _targetController.add((pose is List<int>)
+              ? Pose2d.fromBytes(Uint8List.fromList(pose))
+              : null);
+        }
+      });
+      return conn;
+    });
   }
 
   void setServerAddress(String serverAddress) {
-    _client.setServerBaseAddress(serverAddress);
+    if (serverAddress == _active.address) return;
+    _active = _connFor(serverAddress);
+    _statusController.add(_active.connected);
   }
 
   String getServerAddress() {
-    return _client.serverBaseAddress;
+    return _active.address;
   }
 
   void hotReloadPath(PathPlannerPath path) {
@@ -54,7 +123,7 @@ class PPLibTelemetry {
       'path': path.toJson(),
     };
 
-    _client.addSample(_hotReloadPathTopic, jsonEncode(msgJson));
+    _active.client.addSample(_active.hotReloadPath, jsonEncode(msgJson));
   }
 
   void hotReloadAuto(PathPlannerAuto auto) {
@@ -65,35 +134,21 @@ class PPLibTelemetry {
       'auto': auto.toJson(),
     };
 
-    _client.addSample(_hotReloadAutoTopic, jsonEncode(msgJson));
+    _active.client.addSample(_active.hotReloadAuto, jsonEncode(msgJson));
   }
 
-  Stream<List<num>> velocitiesStream() {
-    return _velSub.stream().map((vels) =>
-        (vels as List?)?.map((e) => e as num).toList() ?? [0, 0, 0, 0]);
+  Stream<List<num>> velocitiesStream() => _velController.stream;
+
+  Stream<Pose2d?> currentPoseStream() => _poseController.stream;
+
+  Stream<List<Pose2d>?> currentPathStream() => _pathController.stream;
+
+  Stream<Pose2d?> targetPoseStream() => _targetController.stream;
+
+  Stream<bool> connectionStatusStream() async* {
+    yield _active.connected;
+    yield* _statusController.stream;
   }
 
-  Stream<Pose2d?> currentPoseStream() {
-    return _currentPoseSub.stream().map((pose) => (pose is List<int>)
-        ? Pose2d.fromBytes(Uint8List.fromList(pose))
-        : null);
-  }
-
-  Stream<List<Pose2d>?> currentPathStream() {
-    return _activePathSub.stream().map((poses) => (poses is List<int>)
-        ? Pose2d.listFromBytes(Uint8List.fromList(poses))
-        : null);
-  }
-
-  Stream<bool> connectionStatusStream() {
-    return _client.connectionStatusStream().asBroadcastStream();
-  }
-
-  Stream<Pose2d?> targetPoseStream() {
-    return _targetPoseSub.stream().map((pose) => (pose is List<int>)
-        ? Pose2d.fromBytes(Uint8List.fromList(pose))
-        : null);
-  }
-
-  bool get isConnected => _isConnected;
+  bool get isConnected => _active.connected;
 }

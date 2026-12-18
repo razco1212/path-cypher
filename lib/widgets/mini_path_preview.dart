@@ -70,7 +70,7 @@ class _Painter extends CustomPainter {
 
     for (List<Translation2d> path in paths) {
       if (path.isNotEmpty) {
-        _paintPathPoints(canvas, scale, colorScheme.secondary, path);
+        _paintPathPoints(canvas, scale, colorScheme.primary, path);
         _paintWaypoint(canvas, scale, path.first, Colors.green);
         _paintWaypoint(canvas, scale, path.last, Colors.red);
       }

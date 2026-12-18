@@ -114,12 +114,8 @@ class PathPainter extends CustomPainter {
         _paintRadius(paths[i], canvas, scale);
       }
 
-      _paintPathPoints(
-          paths[i],
-          canvas,
-          (hoveredPath == paths[i].name)
-              ? Colors.orange
-              : colorScheme.secondary);
+      _paintPathPoints(paths[i], canvas,
+          (hoveredPath == paths[i].name) ? Colors.orange : colorScheme.primary);
 
       if (robotConfig.holonomic) {
         _paintRotations(paths[i], canvas, scale);
