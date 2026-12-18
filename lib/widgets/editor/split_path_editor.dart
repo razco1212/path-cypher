@@ -278,16 +278,22 @@ class _SplitPathEditorState extends State<SplitPathEditor>
               },
               onPanUpdate: (details) {
                 if (_draggedPoint != null) {
+                  // Anchors stay near the field, but control points may be pulled far
+                  // outside of it to shape curves near the edges (issue #1032)
+                  final double extra =
+                      _draggedPoint!.isAnchorDragging ? 0 : 600;
                   num targetX = _xPixelsToMeters(min(
                       88 +
+                          extra +
                           (widget.fieldImage.defaultSize.width *
                               PathPainter.scale),
-                      max(8, details.localPosition.dx)));
+                      max(8 - extra, details.localPosition.dx)));
                   num targetY = _yPixelsToMeters(min(
                       88 +
+                          extra +
                           (widget.fieldImage.defaultSize.height *
                               PathPainter.scale),
-                      max(8, details.localPosition.dy)));
+                      max(8 - extra, details.localPosition.dy)));
 
                   bool snapSetting =
                       widget.prefs.getBool(PrefsKeys.snapToGuidelines) ??
