@@ -370,6 +370,8 @@ class _ProjectPageState extends State<ProjectPage> {
         });
       },
       onMirrored: () => _mirrorPath(_paths[i]),
+      locked: _isPathLocked(_paths[i].name),
+      onLockToggled: () => _togglePathLock(_paths[i].name),
       onDeleted: () {
         _paths[i].deletePath();
         setState(() {
@@ -493,29 +495,99 @@ class _ProjectPageState extends State<ProjectPage> {
           ? null
           : _tabs[_activeTab - 1];
 
-  /// Locked autos are remembered on this computer only, never in the auto file.
+  /// Locks are remembered on this computer only, never in the path/auto files.
+  /// A locked item can be opened and looked at, but not changed.
   List<String> get _lockedAutos =>
       widget.prefs.getStringList(PrefsKeys.lockedAutos) ?? [];
 
+  List<String> get _lockedPaths =>
+      widget.prefs.getStringList(PrefsKeys.lockedPaths) ?? [];
+
   bool _isAutoLocked(String name) => _lockedAutos.contains(name);
 
-  void _toggleAutoLock(String name) {
+  /// The name of a locked auto that uses this path, if there is one
+  String? _lockedAutoUsing(String pathName) {
     final locked = _lockedAutos;
-    if (!locked.remove(name)) locked.add(name);
-    widget.prefs.setStringList(PrefsKeys.lockedAutos, locked);
+    for (final auto in _autos) {
+      if (!auto.choreoAuto &&
+          locked.contains(auto.name) &&
+          auto.getAllPathNames().contains(pathName)) {
+        return auto.name;
+      }
+    }
+    return null;
+  }
+
+  bool _isPathLocked(String name) =>
+      _lockedPaths.contains(name) || _lockedAutoUsing(name) != null;
+
+  void _toggle(String key, List<String> current, String name) {
+    final list = [...current];
+    if (!list.remove(name)) list.add(name);
+    widget.prefs.setStringList(key, list);
     setState(() {});
+  }
+
+  void _toggleAutoLock(String name) =>
+      _toggle(PrefsKeys.lockedAutos, _lockedAutos, name);
+
+  void _togglePathLock(String name) {
+    final byAuto = _lockedAutoUsing(name);
+    if (byAuto != null) {
+      ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(
+          content: Text(
+              '"$name" is locked because the auto "$byAuto" is locked. Unlock the auto to unlock this path.')));
+      return;
+    }
+    _toggle(PrefsKeys.lockedPaths, _lockedPaths, name);
+  }
+
+  /// Lets the editor be looked at but not changed while locked. The editor stays
+  /// at the same place in the tree so no editing state is lost when toggling.
+  Widget _lockGuard(
+      {required Widget editor,
+      required bool locked,
+      String? message,
+      VoidCallback? onUnlock}) {
+    return Stack(
+      children: [
+        Positioned.fill(child: AbsorbPointer(absorbing: locked, child: editor)),
+        if (locked)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 16,
+            child: Center(
+              child: Material(
+                elevation: 6,
+                color: Theme.of(this.context).colorScheme.surfaceContainerHigh,
+                borderRadius: BorderRadius.circular(24),
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 16, right: 6),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.lock_rounded,
+                          size: 18,
+                          color: Theme.of(this.context).colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Text(message ?? 'Locked: view only'),
+                      if (onUnlock != null)
+                        TextButton(
+                            onPressed: onUnlock, child: const Text('Unlock')),
+                      if (onUnlock == null) const SizedBox(width: 10),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
   }
 
   /// Opens the item in a tab, or switches to its tab if it is already open
   void _openTab(WorkspaceTabKind kind, Object item) {
-    if (kind == WorkspaceTabKind.auto &&
-        item is PathPlannerAuto &&
-        _isAutoLocked(item.name)) {
-      ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(
-          content: Text(
-              '"${item.name}" is locked. Click its lock icon to unlock it.')));
-      return;
-    }
     setState(() {
       var tab = _tabs.firstWhereOrNull((t) => t.matches(kind, item));
       if (tab == null) {
@@ -867,45 +939,56 @@ class _ProjectPageState extends State<ProjectPage> {
     switch (tab.kind) {
       case WorkspaceTabKind.path:
         final path = tab.item as PathPlannerPath;
-        return PathEditorPage(
-          prefs: widget.prefs,
-          path: path,
-          usedByAutos: [
-            for (PathPlannerAuto auto in _autos)
-              if (auto.getAllPathNames().contains(path.name)) auto.name,
-          ],
-          fieldImage: widget.fieldImage,
-          undoStack: tab.undoStack,
-          onRenamed: (value) => _renamePath(path, value, this.context),
-          shortcuts: widget.shortcuts,
-          telemetry: widget.telemetry,
-          hotReload: widget.hotReload,
-          simulatePath: widget.simulatePath,
-          embedded: true,
-          isActive: isActive,
-          onPathChanged: () => _onPathEdited(path),
-        );
+        final pathLocked = _isPathLocked(path.name);
+        final byAuto = _lockedAutoUsing(path.name);
+        return _lockGuard(
+            locked: pathLocked,
+            message: byAuto != null
+                ? 'Locked because auto "$byAuto" is locked: view only'
+                : 'Locked: view only',
+            onUnlock: byAuto != null ? null : () => _togglePathLock(path.name),
+            editor: PathEditorPage(
+              prefs: widget.prefs,
+              path: path,
+              usedByAutos: [
+                for (PathPlannerAuto auto in _autos)
+                  if (auto.getAllPathNames().contains(path.name)) auto.name,
+              ],
+              fieldImage: widget.fieldImage,
+              undoStack: tab.undoStack,
+              onRenamed: (value) => _renamePath(path, value, this.context),
+              shortcuts: widget.shortcuts && !pathLocked,
+              telemetry: widget.telemetry,
+              hotReload: widget.hotReload,
+              simulatePath: widget.simulatePath,
+              embedded: true,
+              isActive: isActive,
+              onPathChanged: () => _onPathEdited(path),
+            ));
       case WorkspaceTabKind.auto:
         final auto = tab.item as PathPlannerAuto;
-        return AutoEditorPage(
-          prefs: widget.prefs,
-          auto: auto,
-          allPaths: _paths,
-          allChoreoPaths: _choreoPaths,
-          undoStack: tab.undoStack,
-          allPathNames: auto.choreoAuto
-              ? _choreoPaths.map((e) => e.name).toList()
-              : _paths.map((e) => e.name).toList(),
-          fieldImage: widget.fieldImage,
-          onRenamed: (value) =>
-              _renameAuto(_autos.indexOf(auto), value, this.context),
-          shortcuts: widget.shortcuts,
-          telemetry: widget.telemetry,
-          hotReload: widget.hotReload,
-          embedded: true,
-          isActive: isActive,
-          onEditPath: _openPathByName,
-        );
+        return _lockGuard(
+            locked: _isAutoLocked(auto.name),
+            onUnlock: () => _toggleAutoLock(auto.name),
+            editor: AutoEditorPage(
+              prefs: widget.prefs,
+              auto: auto,
+              allPaths: _paths,
+              allChoreoPaths: _choreoPaths,
+              undoStack: tab.undoStack,
+              allPathNames: auto.choreoAuto
+                  ? _choreoPaths.map((e) => e.name).toList()
+                  : _paths.map((e) => e.name).toList(),
+              fieldImage: widget.fieldImage,
+              onRenamed: (value) =>
+                  _renameAuto(_autos.indexOf(auto), value, this.context),
+              shortcuts: widget.shortcuts && !_isAutoLocked(auto.name),
+              telemetry: widget.telemetry,
+              hotReload: widget.hotReload,
+              embedded: true,
+              isActive: isActive,
+              onEditPath: _openPathByName,
+            ));
       case WorkspaceTabKind.choreoPath:
         return ChoreoPathEditorPage(
           prefs: widget.prefs,

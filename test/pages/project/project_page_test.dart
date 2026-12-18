@@ -1142,6 +1142,36 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('locking an auto locks its paths, and they can still be opened',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester, autoUsesPathA: true);
+
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
+    final autoCard = find.widgetWithText(ProjectItemCard, 'autoA');
+    await widgetTester
+        .tap(find.descendant(of: autoCard, matching: find.byTooltip('Lock')));
+    await widgetTester.pumpAndSettle();
+
+    // Opening still works, but the editor is view only
+    await widgetTester.tap(
+        find.descendant(of: autoCard, matching: find.text('Open')),
+        warnIfMissed: false);
+    await widgetTester.pump(const Duration(milliseconds: 500));
+    await widgetTester.pump(const Duration(milliseconds: 500));
+    expect(find.text('Locked: view only'), findsOneWidget);
+    expect(find.text('Unlock'), findsOneWidget);
+
+    // The path the auto uses is locked too, and can not be unlocked on its own
+    await widgetTester.tap(find.text('Project').first);
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.textContaining('Paths ('));
+    await widgetTester.pumpAndSettle();
+    final pathCard = find.widgetWithText(ProjectItemCard, 'pathA');
+    expect(find.descendant(of: pathCard, matching: find.byTooltip('Unlock')),
+        findsOneWidget);
+  });
+
   testWidgets('mirroring a path creates a mirrored copy on disk',
       (widgetTester) async {
     await pumpTabProject(widgetTester);

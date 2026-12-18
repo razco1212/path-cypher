@@ -41,6 +41,7 @@ class PrefsKeys {
   static const String explorerWidth = 'explorerWidth';
   static const String explorerVisible = 'explorerVisible';
   static const String lockedAutos = 'lockedAutos';
+  static const String lockedPaths = 'lockedPaths';
   static const String windowMaximized = 'windowMaximized';
   static const String windowWidth = 'windowWidth';
   static const String windowHeight = 'windowHeight';
