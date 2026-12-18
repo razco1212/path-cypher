@@ -922,6 +922,7 @@ class _ProjectPageState extends State<ProjectPage> {
       context: this.context,
       builder: (BuildContext context) => ManagementDialog(
         eventUsage: countEventUsage(_paths, _autos),
+        linkedUsage: countLinkedUsage(_paths),
         onEventRenamed: (String oldName, String newName) {
           setState(() {
             for (PathPlannerPath path in _paths) {

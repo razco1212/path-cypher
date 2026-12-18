@@ -57,6 +57,35 @@ void main() {
     expect(find.text('Not used anywhere'), findsOneWidget);
   });
 
+  testWidgets('shows how often linked waypoints are used',
+      (widgetTester) async {
+    FlutterError.onError = ignoreOverflowErrors;
+    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
+
+    Waypoint.linked['usedLink'] =
+        const Pose2d(Translation2d(0, 0), Rotation2d());
+    Waypoint.linked['freeLink'] =
+        const Pose2d(Translation2d(0, 0), Rotation2d());
+
+    await widgetTester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ManagementDialog(
+          linkedUsage: const {'usedLink': 1},
+          onEventRenamed: (p0, p1) {},
+          onEventDeleted: (p0) {},
+          onLinkedRenamed: (p0, p1) {},
+          onLinkedDeleted: (p0) {},
+        ),
+      ),
+    ));
+
+    await widgetTester.tap(find.text('Manage Linked Waypoints'));
+    await widgetTester.pumpAndSettle();
+
+    expect(find.text('Used 1 time'), findsOneWidget);
+    expect(find.text('Not used anywhere'), findsOneWidget);
+  });
+
   testWidgets('shows linked waypoints', (widgetTester) async {
     FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));

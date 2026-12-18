@@ -36,3 +36,17 @@ Map<String, int> countEventUsage(
   }
   return counts;
 }
+
+/// How many waypoints in the given paths use each linked waypoint name.
+Map<String, int> countLinkedUsage(List<PathPlannerPath> paths) {
+  final counts = <String, int>{};
+  for (final path in paths) {
+    for (final w in path.waypoints) {
+      final name = w.linkedName;
+      if (name != null && name.isNotEmpty) {
+        counts[name] = (counts[name] ?? 0) + 1;
+      }
+    }
+  }
+  return counts;
+}

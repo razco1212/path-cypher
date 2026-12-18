@@ -11,6 +11,7 @@ class ManagementDialog extends StatefulWidget {
   /// How many times each event is used. When given, each event shows its usage and
   /// unused events are pointed out.
   final Map<String, int>? eventUsage;
+  final Map<String, int>? linkedUsage;
 
   const ManagementDialog({
     super.key,
@@ -19,6 +20,7 @@ class ManagementDialog extends StatefulWidget {
     required this.onLinkedRenamed,
     required this.onLinkedDeleted,
     this.eventUsage,
+    this.linkedUsage,
   });
 
   @override
@@ -208,6 +210,10 @@ class _ManagementDialogState extends State<ManagementDialog> {
           for (String waypointName in Waypoint.linked.keys)
             ListTile(
               title: Text(waypointName),
+              subtitle: widget.linkedUsage == null
+                  ? null
+                  : _buildUsageText(
+                      widget.linkedUsage![waypointName] ?? 0, colorScheme),
               trailing: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
