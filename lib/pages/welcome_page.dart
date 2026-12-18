@@ -1,11 +1,9 @@
 import 'dart:io';
-import 'dart:ui';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:pathplanner/widgets/custom_appbar.dart';
-import 'package:pathplanner/widgets/field_image.dart';
 
 class WelcomePage extends StatelessWidget {
   final String appVersion;
@@ -24,89 +22,73 @@ class WelcomePage extends StatelessWidget {
         ),
         automaticallyImplyLeading: false,
       ),
-      body: Stack(
-        children: [
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.all(48),
-              child: FieldImage.defaultField.getWidget(),
-            ),
-          ).animate().scaleXY(duration: 300.ms, curve: Curves.easeInOut),
-          Center(
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-              child: Row(
-                mainAxisSize: MainAxisSize.max,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Column(
-                    mainAxisSize: MainAxisSize.max,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      SizedBox(
-                        width: 250,
-                        height: 250,
-                        child: Image.asset('images/icon.png'),
-                      )
-                          .animate()
-                          .fadeIn(
-                              delay: 400.ms,
-                              duration: 200.ms,
-                              curve: Curves.easeInOut)
-                          .scaleXY()
-                          .shimmer(delay: 2.seconds, duration: 300.ms),
-                      Text(
-                        'PathPlanner',
-                        style: TextStyle(
-                            fontSize: 48, color: colorScheme.onSurface),
-                      )
-                          .animate()
-                          .fadeIn(
-                              delay: 600.ms,
-                              duration: 400.ms,
-                              curve: Curves.easeInOut)
-                          .slide(begin: const Offset(0, 0.3)),
-                      Text(
-                        'v$appVersion',
-                        style: TextStyle(
-                          fontSize: 24,
-                          color: colorScheme.secondary,
-                        ),
-                      )
-                          .animate()
-                          .fadeIn(
-                              delay: 800.ms,
-                              duration: 400.ms,
-                              curve: Curves.easeInOut)
-                          .slide(begin: const Offset(0, 0.3)),
-                      const SizedBox(height: 64),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: colorScheme.surface,
-                          foregroundColor: colorScheme.primary,
-                          elevation: 4.0,
-                        ),
-                        onPressed: () {
-                          _showOpenProjectDialog(context);
-                        },
-                        child: const Padding(
-                          padding: EdgeInsets.all(6.0),
-                          child: Text(
-                            'Open Robot Project',
-                            style: TextStyle(fontSize: 24),
-                          ),
-                        ),
-                      ).animate().fadeIn(
-                          delay: 1.5.seconds,
-                          duration: 500.ms,
-                          curve: Curves.easeInOut),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 140,
+                height: 140,
+                child: Image.asset('images/icon.png'),
+              ).animate().fadeIn(duration: 300.ms).scaleXY(begin: 0.9),
+              const SizedBox(height: 20),
+              Text(
+                'PathPlanner',
+                style: TextStyle(
+                    fontSize: 40,
+                    fontWeight: FontWeight.w700,
+                    color: colorScheme.onSurface),
+              ).animate().fadeIn(delay: 150.ms, duration: 300.ms),
+              const SizedBox(height: 4),
+              Text(
+                'v$appVersion',
+                style: TextStyle(fontSize: 16, color: colorScheme.secondary),
+              ).animate().fadeIn(delay: 250.ms, duration: 300.ms),
+              const SizedBox(height: 36),
+              Container(
+                padding: const EdgeInsets.all(20),
+                decoration: BoxDecoration(
+                  color: colorScheme.surfaceContainer,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                      color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+                ),
+                child: Column(
+                  children: [
+                    Text(
+                      'Open your robot project to start',
+                      style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.onSurface),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Choose the main folder of your robot code (the one that contains src and build.gradle). Your paths and autos are saved inside it.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: colorScheme.onSurfaceVariant),
+                    ),
+                    const SizedBox(height: 18),
+                    FilledButton.icon(
+                      onPressed: () => _showOpenProjectDialog(context),
+                      icon: const Icon(Icons.folder_open_rounded),
+                      label: const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 8),
+                        child: Text('Open Robot Project',
+                            style: TextStyle(fontSize: 18)),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+                  .animate()
+                  .fadeIn(delay: 350.ms, duration: 400.ms)
+                  .slideY(begin: 0.1, curve: Curves.easeOut),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
