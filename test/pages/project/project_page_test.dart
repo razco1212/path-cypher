@@ -1061,6 +1061,29 @@ void main() {
     expect(find.byType(SplitPathEditor, skipOffstage: false), findsNWidgets(2));
   });
 
+  testWidgets('duplicating a path or auto writes the copy to disk right away',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester);
+
+    await widgetTester.tap(find.descendant(
+        of: find.widgetWithText(ProjectItemCard, 'pathA'),
+        matching: find.byTooltip('Duplicate')));
+    await widgetTester.pumpAndSettle();
+    expect(
+        fs.file(join(deployPath, 'paths', 'Copy of pathA.path')).existsSync(),
+        isTrue);
+
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
+    await widgetTester.tap(find.descendant(
+        of: find.widgetWithText(ProjectItemCard, 'autoA'),
+        matching: find.byTooltip('Duplicate')));
+    await widgetTester.pumpAndSettle();
+    expect(
+        fs.file(join(deployPath, 'autos', 'Copy of autoA.auto')).existsSync(),
+        isTrue);
+  });
+
   testWidgets('mirroring a path creates a mirrored copy on disk',
       (widgetTester) async {
     await pumpTabProject(widgetTester);

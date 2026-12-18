@@ -357,7 +357,10 @@ class _ProjectPageState extends State<ProjectPage> {
         }
 
         setState(() {
-          _paths.add(_paths[i].duplicate(pathName));
+          // Save right away so the copy exists on disk before the first edit
+          final copy = _paths[i].duplicate(pathName);
+          copy.generateAndSavePath();
+          _paths.add(copy);
           _sortPaths(_pathSortValue);
         });
       },
@@ -1217,7 +1220,9 @@ class _ProjectPageState extends State<ProjectPage> {
         }
 
         setState(() {
-          _autos.add(_autos[i].duplicate(autoName));
+          final copy = _autos[i].duplicate(autoName);
+          copy.saveFile();
+          _autos.add(copy);
           _sortAutos(_autoSortValue);
         });
       },
