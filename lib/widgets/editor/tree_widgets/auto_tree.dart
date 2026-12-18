@@ -3,6 +3,7 @@ import 'package:pathplanner/auto/pathplanner_auto.dart';
 import 'package:pathplanner/widgets/editor/tree_widgets/commands/command_group_widget.dart';
 import 'package:pathplanner/widgets/editor/tree_widgets/editor_settings_tree.dart';
 import 'package:pathplanner/widgets/editor/tree_widgets/reset_odom_tree.dart';
+import 'package:pathplanner/widgets/drag_auto_scroll.dart';
 import 'package:undo/undo.dart';
 
 class AutoTree extends StatefulWidget {
@@ -34,6 +35,14 @@ class AutoTree extends StatefulWidget {
 }
 
 class _AutoTreeState extends State<AutoTree> {
+  final ScrollController _scrollController = ScrollController();
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     ColorScheme colorScheme = Theme.of(context).colorScheme;
@@ -77,34 +86,38 @@ class _AutoTreeState extends State<AutoTree> {
         ),
         const SizedBox(height: 4.0),
         Expanded(
-          child: SingleChildScrollView(
-            child: Column(
-              children: [
-                Card(
-                  elevation: 1.0,
-                  color: colorScheme.surface,
-                  surfaceTintColor: colorScheme.surfaceTint,
-                  child: Padding(
-                    padding: const EdgeInsets.all(8.0),
-                    child: CommandGroupWidget(
-                      command: widget.auto.sequence,
-                      allPathNames: widget.allPathNames,
-                      onPathCommandHovered: widget.onPathHovered,
-                      onUpdated: widget.onAutoChanged,
-                      undoStack: widget.undoStack,
-                      showEditPathButton: !widget.auto.choreoAuto,
-                      onEditPathPressed: widget.onEditPathPressed,
+          child: DragAutoScroll(
+            controller: _scrollController,
+            child: SingleChildScrollView(
+              controller: _scrollController,
+              child: Column(
+                children: [
+                  Card(
+                    elevation: 1.0,
+                    color: colorScheme.surface,
+                    surfaceTintColor: colorScheme.surfaceTint,
+                    child: Padding(
+                      padding: const EdgeInsets.all(8.0),
+                      child: CommandGroupWidget(
+                        command: widget.auto.sequence,
+                        allPathNames: widget.allPathNames,
+                        onPathCommandHovered: widget.onPathHovered,
+                        onUpdated: widget.onAutoChanged,
+                        undoStack: widget.undoStack,
+                        showEditPathButton: !widget.auto.choreoAuto,
+                        onEditPathPressed: widget.onEditPathPressed,
+                      ),
                     ),
                   ),
-                ),
-                ResetOdomTree(
-                  auto: widget.auto,
-                  onAutoChanged: widget.onAutoChanged,
-                  undoStack: widget.undoStack,
-                ),
-                const Divider(),
-                const EditorSettingsTree(),
-              ],
+                  ResetOdomTree(
+                    auto: widget.auto,
+                    onAutoChanged: widget.onAutoChanged,
+                    undoStack: widget.undoStack,
+                  ),
+                  const Divider(),
+                  const EditorSettingsTree(),
+                ],
+              ),
             ),
           ),
         ),
