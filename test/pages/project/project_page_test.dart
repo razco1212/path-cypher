@@ -756,6 +756,62 @@ void main() {
     expect(find.text('path3'), findsOneWidget);
   });
 
+  testWidgets(
+      'renaming a path leaves Choreo autos with the same path name alone',
+      (widgetTester) async {
+    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
+
+    await fs.directory(join(deployPath, 'paths')).create(recursive: true);
+    await fs.directory(join(deployPath, 'autos')).create(recursive: true);
+
+    final path = PathPlannerPath.defaultPath(
+        pathDir: join(deployPath, 'paths'), fs: fs, name: 'shared');
+    await fs
+        .file(join(deployPath, 'paths', 'shared.path'))
+        .writeAsString(jsonEncode(path.toJson()));
+
+    for (final choreo in [false, true]) {
+      final auto = PathPlannerAuto(
+        name: choreo ? 'choreoAuto' : 'ppAuto',
+        autoDir: join(deployPath, 'autos'),
+        fs: fs,
+        sequence:
+            SequentialCommandGroup(commands: [PathCommand(pathName: 'shared')]),
+        resetOdom: true,
+        folder: null,
+        choreoAuto: choreo,
+      );
+      await fs
+          .file(join(deployPath, 'autos', '${auto.name}.auto'))
+          .writeAsString(jsonEncode(auto.toJson()));
+    }
+
+    await widgetTester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ProjectPage(
+          prefs: prefs,
+          fieldImage: FieldImage.defaultField,
+          pathplannerDirectory: fs.directory(deployPath),
+          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
+          fs: fs,
+          undoStack: ChangeStack(),
+          shortcuts: false,
+        ),
+      ),
+    ));
+    await widgetTester.pumpAndSettle();
+
+    await widgetTester.enterText(find.text('shared'), 'renamed');
+    await widgetTester.testTextInput.receiveAction(TextInputAction.done);
+    await widgetTester.pumpAndSettle();
+
+    final pp = fs.file(join(deployPath, 'autos', 'ppAuto.auto'));
+    final ch = fs.file(join(deployPath, 'autos', 'choreoAuto.auto'));
+    expect(pp.readAsStringSync(), contains('renamed'));
+    expect(ch.readAsStringSync(), contains('shared'));
+    expect(ch.readAsStringSync(), isNot(contains('renamed')));
+  });
+
   testWidgets('rename auto', (widgetTester) async {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 

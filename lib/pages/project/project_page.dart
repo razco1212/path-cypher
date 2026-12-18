@@ -1169,7 +1169,10 @@ class _ProjectPageState extends State<ProjectPage> {
       setState(() {
         path.renamePath(newName);
         for (PathPlannerAuto auto in _autos) {
-          auto.updatePathName(oldName, newName);
+          // Choreo autos refer to Choreo paths, which may share this name
+          if (!auto.choreoAuto) {
+            auto.updatePathName(oldName, newName);
+          }
         }
         _sortPaths(_pathSortValue);
       });
