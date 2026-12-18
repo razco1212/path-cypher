@@ -556,7 +556,7 @@ class _ProjectPageState extends State<ProjectPage> {
           Positioned(
             left: 0,
             right: 0,
-            bottom: 16,
+            bottom: 76,
             child: Center(
               child: Material(
                 elevation: 6,
@@ -823,12 +823,14 @@ class _ProjectPageState extends State<ProjectPage> {
       key: const ValueKey('explorer'),
       paths: [
         for (final p in _paths)
-          ExplorerItem(WorkspaceTabKind.path, p, p.name, p.folder),
+          ExplorerItem(WorkspaceTabKind.path, p, p.name, p.folder,
+              locked: _isPathLocked(p.name)),
       ],
       pathFolders: _pathFolders,
       autos: [
         for (final a in _autos)
-          ExplorerItem(WorkspaceTabKind.auto, a, a.name, a.folder),
+          ExplorerItem(WorkspaceTabKind.auto, a, a.name, a.folder,
+              locked: _isAutoLocked(a.name)),
       ],
       autoFolders: _autoFolders,
       choreoPaths: [

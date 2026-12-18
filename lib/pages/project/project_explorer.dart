@@ -7,8 +7,10 @@ class ExplorerItem {
   final Object item;
   final String name;
   final String? folder;
+  final bool locked;
 
-  const ExplorerItem(this.kind, this.item, this.name, this.folder);
+  const ExplorerItem(this.kind, this.item, this.name, this.folder,
+      {this.locked = false});
 }
 
 /// A VS Code style side bar listing every path and auto in the project, grouped by folder.
@@ -300,16 +302,26 @@ class _ProjectExplorerState extends State<ProjectExplorer> {
         fontWeight: open ? FontWeight.w600 : FontWeight.w400,
         color: active ? colorScheme.onSurface : colorScheme.onSurfaceVariant,
       ),
-      trailing: open
-          ? Container(
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (item.locked)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: Icon(Icons.lock_rounded,
+                  size: 12, color: colorScheme.primary),
+            ),
+          if (open)
+            Container(
               width: 7,
               height: 7,
               decoration: BoxDecoration(
                 color: colorScheme.primary,
                 shape: BoxShape.circle,
               ),
-            )
-          : null,
+            ),
+        ],
+      ),
       onTap: () => widget.onOpen(item.kind, item.item),
     );
   }
