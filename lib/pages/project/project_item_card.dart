@@ -18,6 +18,11 @@ class ProjectItemCard extends StatefulWidget {
   final bool showOptions;
   final bool choreoItem;
 
+  /// Locked items can not be opened, renamed or deleted until unlocked.
+  /// Null [onLockToggled] hides the lock button.
+  final bool locked;
+  final VoidCallback? onLockToggled;
+
   const ProjectItemCard({
     super.key,
     required this.name,
@@ -32,6 +37,8 @@ class ProjectItemCard extends StatefulWidget {
     this.warningMessage,
     this.showOptions = true,
     this.choreoItem = false,
+    this.locked = false,
+    this.onLockToggled,
   });
 
   @override
@@ -46,7 +53,7 @@ class _ProjectItemCardState extends State<ProjectItemCard> {
     ColorScheme cs = Theme.of(context).colorScheme;
 
     final actions = AnimatedOpacity(
-      opacity: _hovering ? 1.0 : 0.25,
+      opacity: (_hovering || widget.locked) ? 1.0 : 0.25,
       duration: const Duration(milliseconds: 150),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -67,7 +74,17 @@ class _ProjectItemCardState extends State<ProjectItemCard> {
               onPressed: widget.onMirrored,
               icon: const Icon(Icons.flip_rounded),
             ),
-          if (widget.showOptions)
+          if (widget.showOptions && widget.onLockToggled != null)
+            IconButton(
+              tooltip: widget.locked ? 'Unlock' : 'Lock',
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              color: widget.locked ? cs.primary : null,
+              onPressed: widget.onLockToggled,
+              icon: Icon(
+                  widget.locked ? Icons.lock_rounded : Icons.lock_open_rounded),
+            ),
+          if (widget.showOptions && !widget.locked)
             IconButton(
               tooltip: 'Delete',
               visualDensity: VisualDensity.compact,
@@ -83,7 +100,7 @@ class _ProjectItemCardState extends State<ProjectItemCard> {
     final title = RenamableTitle(
       title: widget.name,
       textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-      onRename: widget.onRenamed,
+      onRename: widget.locked ? null : widget.onRenamed,
     );
 
     final footer = Container(

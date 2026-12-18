@@ -1113,6 +1113,35 @@ void main() {
     expect(find.textContaining('broken.auto'), findsOneWidget);
   });
 
+  testWidgets(
+      'a locked auto cannot be opened or deleted, and stays out of the file',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester);
+
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
+    final card = find.widgetWithText(ProjectItemCard, 'autoA');
+    final before =
+        fs.file(join(deployPath, 'autos', 'autoA.auto')).readAsStringSync();
+
+    await widgetTester
+        .tap(find.descendant(of: card, matching: find.byTooltip('Lock')));
+    await widgetTester.pumpAndSettle();
+
+    expect(prefs.getStringList('lockedAutos'), ['autoA']);
+    expect(find.descendant(of: card, matching: find.byTooltip('Delete')),
+        findsNothing);
+    expect(fs.file(join(deployPath, 'autos', 'autoA.auto')).readAsStringSync(),
+        before);
+
+    await widgetTester
+        .tap(find.descendant(of: card, matching: find.byTooltip('Unlock')));
+    await widgetTester.pumpAndSettle();
+    expect(prefs.getStringList('lockedAutos'), isEmpty);
+    expect(find.descendant(of: card, matching: find.byTooltip('Delete')),
+        findsOneWidget);
+  });
+
   testWidgets('mirroring a path creates a mirrored copy on disk',
       (widgetTester) async {
     await pumpTabProject(widgetTester);

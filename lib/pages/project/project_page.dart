@@ -493,8 +493,29 @@ class _ProjectPageState extends State<ProjectPage> {
           ? null
           : _tabs[_activeTab - 1];
 
+  /// Locked autos are remembered on this computer only, never in the auto file.
+  List<String> get _lockedAutos =>
+      widget.prefs.getStringList(PrefsKeys.lockedAutos) ?? [];
+
+  bool _isAutoLocked(String name) => _lockedAutos.contains(name);
+
+  void _toggleAutoLock(String name) {
+    final locked = _lockedAutos;
+    if (!locked.remove(name)) locked.add(name);
+    widget.prefs.setStringList(PrefsKeys.lockedAutos, locked);
+    setState(() {});
+  }
+
   /// Opens the item in a tab, or switches to its tab if it is already open
   void _openTab(WorkspaceTabKind kind, Object item) {
+    if (kind == WorkspaceTabKind.auto &&
+        item is PathPlannerAuto &&
+        _isAutoLocked(item.name)) {
+      ScaffoldMessenger.of(this.context).showSnackBar(SnackBar(
+          content: Text(
+              '"${item.name}" is locked. Click its lock icon to unlock it.')));
+      return;
+    }
     setState(() {
       var tab = _tabs.firstWhereOrNull((t) => t.matches(kind, item));
       if (tab == null) {
@@ -1242,6 +1263,8 @@ class _ProjectPageState extends State<ProjectPage> {
       },
       onRenamed: (value) => _renameAuto(i, value, context),
       onOpened: () => _openTab(WorkspaceTabKind.auto, _autos[i]),
+      locked: _isAutoLocked(_autos[i].name),
+      onLockToggled: () => _toggleAutoLock(_autos[i].name),
       warningMessage: warningMessage,
     );
 
