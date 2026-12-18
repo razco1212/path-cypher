@@ -31,7 +31,7 @@ class _ManagementDialogState extends State<ManagementDialog> {
     return Dialog(
       child: SizedBox(
         width: 600,
-        height: 400,
+        height: 520,
         child: Column(
           children: [
             Expanded(
