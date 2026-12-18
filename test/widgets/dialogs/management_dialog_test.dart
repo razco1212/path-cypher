@@ -86,6 +86,31 @@ void main() {
     expect(find.text('Not used anywhere'), findsOneWidget);
   });
 
+  testWidgets('remove confirmation warns when event is still used',
+      (widgetTester) async {
+    FlutterError.onError = ignoreOverflowErrors;
+    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
+
+    ProjectPage.events.add('busy');
+
+    await widgetTester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ManagementDialog(
+          eventUsage: const {'busy': 3},
+          onEventRenamed: (p0, p1) {},
+          onEventDeleted: (p0) {},
+          onLinkedRenamed: (p0, p1) {},
+          onLinkedDeleted: (p0) {},
+        ),
+      ),
+    ));
+
+    await widgetTester.tap(find.byTooltip('Remove event'));
+    await widgetTester.pumpAndSettle();
+
+    expect(find.textContaining('still used 3 times'), findsOneWidget);
+  });
+
   testWidgets('shows linked waypoints', (widgetTester) async {
     FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));

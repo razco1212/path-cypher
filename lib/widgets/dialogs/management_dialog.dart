@@ -105,6 +105,11 @@ class _ManagementDialogState extends State<ManagementDialog> {
     );
   }
 
+  String _inUseWarning(int? uses) {
+    if (uses == null || uses == 0) return '';
+    return '\n\nIt is still used $uses time${uses == 1 ? '' : 's'} in this project.';
+  }
+
   Widget _buildUsageText(int uses, ColorScheme colorScheme) {
     if (uses == 0) {
       return Text('Not used anywhere',
@@ -160,7 +165,7 @@ class _ManagementDialogState extends State<ManagementDialog> {
                                   surfaceTintColor: colorScheme.surfaceTint,
                                   title: const Text('Remove Event'),
                                   content: Text(
-                                      'Are you sure you want to remove the event "$eventName"? This cannot be undone.'),
+                                      'Are you sure you want to remove the event "$eventName"? This cannot be undone.${_inUseWarning(widget.eventUsage?[eventName])}'),
                                   actions: [
                                     TextButton(
                                       onPressed: Navigator.of(context).pop,
@@ -240,7 +245,7 @@ class _ManagementDialogState extends State<ManagementDialog> {
                                 surfaceTintColor: colorScheme.surfaceTint,
                                 title: const Text('Remove Linked Waypoint'),
                                 content: Text(
-                                    'Are you sure you want to remove the linked waypoint "$waypointName"? This cannot be undone.'),
+                                    'Are you sure you want to remove the linked waypoint "$waypointName"? This cannot be undone.${_inUseWarning(widget.linkedUsage?[waypointName])}'),
                                 actions: [
                                   TextButton(
                                     onPressed: Navigator.of(context).pop,
