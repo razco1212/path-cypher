@@ -76,8 +76,8 @@ class PPLibTelemetry {
 
       conn.vel.stream().listen((vels) {
         if (isActive()) {
-          _velController.add((vels as List?)?.map((e) => e as num).toList() ??
-              [0, 0, 0, 0]);
+          _velController.add(
+              (vels as List?)?.map((e) => e as num).toList() ?? [0, 0, 0, 0]);
         }
       });
       conn.currentPose.stream().listen((pose) {

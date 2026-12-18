@@ -1,3 +1,4 @@
+import 'package:pathplanner/util/safe_write.dart';
 import 'dart:convert';
 import 'dart:math';
 
@@ -171,7 +172,7 @@ class PathPlannerPath {
     try {
       File pathFile = fs.file(join(pathDir, '$name.path'));
       const JsonEncoder encoder = JsonEncoder.withIndent('  ');
-      pathFile.writeAsStringSync(encoder.convert(this));
+      writeStringWithRetry(pathFile, encoder.convert(this));
       lastModified = DateTime.now().toUtc();
     } catch (ex, stack) {
       Log.error('Failed to save path: $name', ex, stack);

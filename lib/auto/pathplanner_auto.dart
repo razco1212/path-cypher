@@ -1,3 +1,4 @@
+import 'package:pathplanner/util/safe_write.dart';
 import 'dart:convert';
 
 import 'package:file/file.dart';
@@ -141,7 +142,7 @@ class PathPlannerAuto {
     try {
       File autoFile = fs.file(join(autoDir, '$name.auto'));
       const JsonEncoder encoder = JsonEncoder.withIndent('  ');
-      autoFile.writeAsStringSync(encoder.convert(this));
+      writeStringWithRetry(autoFile, encoder.convert(this));
       lastModified = DateTime.now().toUtc();
       Log.debug('Saved "$name.auto"');
     } catch (ex, stack) {
