@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:file/file.dart';
 import 'package:flutter/material.dart';
+import 'package:pathplanner/util/event_usage.dart';
 import 'package:pathplanner/util/mirror.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
@@ -920,6 +921,7 @@ class _ProjectPageState extends State<ProjectPage> {
     showDialog(
       context: this.context,
       builder: (BuildContext context) => ManagementDialog(
+        eventUsage: countEventUsage(_paths, _autos),
         onEventRenamed: (String oldName, String newName) {
           setState(() {
             for (PathPlannerPath path in _paths) {

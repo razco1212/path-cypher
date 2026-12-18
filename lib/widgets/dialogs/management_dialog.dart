@@ -8,12 +8,17 @@ class ManagementDialog extends StatefulWidget {
   final Function(String, String) onLinkedRenamed;
   final Function(String) onLinkedDeleted;
 
+  /// How many times each event is used. When given, each event shows its usage and
+  /// unused events are pointed out.
+  final Map<String, int>? eventUsage;
+
   const ManagementDialog({
     super.key,
     required this.onEventRenamed,
     required this.onEventDeleted,
     required this.onLinkedRenamed,
     required this.onLinkedDeleted,
+    this.eventUsage,
   });
 
   @override
@@ -98,6 +103,15 @@ class _ManagementDialogState extends State<ManagementDialog> {
     );
   }
 
+  Widget _buildUsageText(int uses, ColorScheme colorScheme) {
+    if (uses == 0) {
+      return Text('Not used anywhere',
+          style: TextStyle(color: colorScheme.error, fontSize: 12));
+    }
+    return Text('Used $uses time${uses == 1 ? '' : 's'}',
+        style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12));
+  }
+
   Widget _buildEventsTab() {
     ColorScheme colorScheme = Theme.of(context).colorScheme;
 
@@ -114,6 +128,10 @@ class _ManagementDialogState extends State<ManagementDialog> {
             if (eventName.isNotEmpty)
               ListTile(
                 title: Text(eventName),
+                subtitle: widget.eventUsage == null
+                    ? null
+                    : _buildUsageText(
+                        widget.eventUsage![eventName] ?? 0, colorScheme),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [

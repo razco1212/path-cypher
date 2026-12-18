@@ -34,6 +34,29 @@ void main() {
     expect(find.text('test2'), findsOneWidget);
   });
 
+  testWidgets('shows how often events are used', (widgetTester) async {
+    FlutterError.onError = ignoreOverflowErrors;
+    await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
+
+    ProjectPage.events.add('used');
+    ProjectPage.events.add('unused');
+
+    await widgetTester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ManagementDialog(
+          eventUsage: const {'used': 2},
+          onEventRenamed: (p0, p1) {},
+          onEventDeleted: (p0) {},
+          onLinkedRenamed: (p0, p1) {},
+          onLinkedDeleted: (p0) {},
+        ),
+      ),
+    ));
+
+    expect(find.text('Used 2 times'), findsOneWidget);
+    expect(find.text('Not used anywhere'), findsOneWidget);
+  });
+
   testWidgets('shows linked waypoints', (widgetTester) async {
     FlutterError.onError = ignoreOverflowErrors;
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
