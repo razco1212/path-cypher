@@ -1,3 +1,4 @@
+import 'package:pathplanner/util/mirror.dart';
 import 'package:pathplanner/util/safe_write.dart';
 import 'dart:convert';
 import 'dart:math';
@@ -162,6 +163,14 @@ class PathPlannerPath {
               IdealStartingState.fromJson(json['idealStartingState'] ?? {}),
           useDefaultConstraints: json['useDefaultConstraints'] ?? false,
         );
+
+  /// A copy of this path mirrored across the long centerline of the field
+  PathPlannerPath mirrored(String newName, num fieldHeight) {
+    final copy = PathPlannerPath.fromJson(
+        mirrorPathJson(toJson(), fieldHeight), newName, pathDir, fs);
+    copy.generatePathPoints();
+    return copy;
+  }
 
   void generateAndSavePath() {
     generatePathPoints();

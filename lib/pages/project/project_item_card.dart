@@ -10,6 +10,7 @@ class ProjectItemCard extends StatefulWidget {
   final List<List<Translation2d>> paths;
   final VoidCallback onOpened;
   final VoidCallback? onDuplicated;
+  final VoidCallback? onMirrored;
   final VoidCallback? onDeleted;
   final ValueChanged<String>? onRenamed;
   final bool compact;
@@ -24,6 +25,7 @@ class ProjectItemCard extends StatefulWidget {
     required this.paths,
     required this.onOpened,
     this.onDuplicated,
+    this.onMirrored,
     this.onDeleted,
     this.onRenamed,
     this.compact = false,
@@ -56,6 +58,14 @@ class _ProjectItemCardState extends State<ProjectItemCard> {
               iconSize: 18,
               onPressed: widget.onDuplicated,
               icon: const Icon(Icons.copy_rounded),
+            ),
+          if (widget.showOptions && widget.onMirrored != null)
+            IconButton(
+              tooltip: 'Mirrored copy',
+              visualDensity: VisualDensity.compact,
+              iconSize: 18,
+              onPressed: widget.onMirrored,
+              icon: const Icon(Icons.flip_rounded),
             ),
           if (widget.showOptions)
             IconButton(

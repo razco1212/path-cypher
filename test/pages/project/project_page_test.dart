@@ -926,7 +926,8 @@ void main() {
     expect(find.text('auto2'), findsOneWidget);
   });
 
-  Future<void> pumpTabProject(WidgetTester widgetTester) async {
+  Future<void> pumpTabProject(WidgetTester widgetTester,
+      {bool autoUsesPathA = false}) async {
     await widgetTester.binding.setSurfaceSize(const Size(1280, 720));
 
     await fs.directory(join(deployPath, 'paths')).create(recursive: true);
@@ -941,6 +942,9 @@ void main() {
     }
     final auto = PathPlannerAuto.defaultAuto(
         autoDir: join(deployPath, 'autos'), fs: fs, name: 'autoA');
+    if (autoUsesPathA) {
+      auto.sequence.commands.add(PathCommand(pathName: 'pathA'));
+    }
     await fs
         .file(join(deployPath, 'autos', 'autoA.auto'))
         .writeAsString(jsonEncode(auto.toJson()));
@@ -999,6 +1003,42 @@ void main() {
     expect(
         find.descendant(of: bar, matching: find.text('pathA')), findsOneWidget);
     expect(find.byType(SplitPathEditor, skipOffstage: false), findsNWidgets(2));
+  });
+
+  testWidgets('mirroring a path creates a mirrored copy on disk',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester);
+
+    final card = find.widgetWithText(ProjectItemCard, 'pathA');
+    await widgetTester.tap(
+        find.descendant(of: card, matching: find.byTooltip('Mirrored copy')));
+    await widgetTester.pumpAndSettle();
+
+    expect(
+        find.widgetWithText(ProjectItemCard, 'pathA Mirrored'), findsOneWidget);
+    expect(
+        fs.file(join(deployPath, 'paths', 'pathA Mirrored.path')).existsSync(),
+        isTrue);
+  });
+
+  testWidgets('mirroring an auto also mirrors the paths it uses',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester, autoUsesPathA: true);
+
+    await widgetTester.tap(find.textContaining('Autos ('));
+    await widgetTester.pumpAndSettle();
+    final card = find.widgetWithText(ProjectItemCard, 'autoA');
+    await widgetTester.tap(
+        find.descendant(of: card, matching: find.byTooltip('Mirrored copy')));
+    await widgetTester.pumpAndSettle();
+
+    final file = fs.file(join(deployPath, 'autos', 'autoA Mirrored.auto'));
+    expect(file.existsSync(), isTrue);
+    expect(file.readAsStringSync(), contains('pathA Mirrored'));
+    expect(
+        fs.file(join(deployPath, 'paths', 'pathA Mirrored.path')).existsSync(),
+        isTrue);
+    expect(find.textContaining('with 1 mirrored path'), findsOneWidget);
   });
 
   testWidgets('tabs: the mouse back button returns to the previous tab',

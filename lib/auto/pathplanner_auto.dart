@@ -150,6 +150,22 @@ class PathPlannerAuto {
     }
   }
 
+  /// Points every path command at a different path (old name -> new name)
+  void replacePathNames(Map<String, String> renames) {
+    _replacePathNamesIn(sequence.commands, renames);
+  }
+
+  void _replacePathNamesIn(
+      List<Command> commands, Map<String, String> renames) {
+    for (Command cmd in commands) {
+      if (cmd is PathCommand && renames.containsKey(cmd.pathName)) {
+        cmd.pathName = renames[cmd.pathName];
+      } else if (cmd is CommandGroup) {
+        _replacePathNamesIn(cmd.commands, renames);
+      }
+    }
+  }
+
   void updatePathName(String oldPathName, String newPathName) {
     _updatePathNameInCommands(sequence.commands, oldPathName, newPathName);
     saveFile();

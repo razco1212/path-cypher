@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:file/file.dart';
 import 'package:flutter/material.dart';
+import 'package:pathplanner/util/mirror.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart';
 import 'package:pathplanner/commands/command.dart';
@@ -360,6 +361,7 @@ class _ProjectPageState extends State<ProjectPage> {
           _sortPaths(_pathSortValue);
         });
       },
+      onMirrored: () => _mirrorPath(_paths[i]),
       onDeleted: () {
         _paths[i].deletePath();
         setState(() {
@@ -1085,6 +1087,59 @@ class _ProjectPageState extends State<ProjectPage> {
     });
   }
 
+  num get _fieldHeight => widget.fieldImage.getFieldSizeMeters().height;
+
+  PathPlannerPath _addMirroredPath(PathPlannerPath path) {
+    final name = mirroredName(path.name, _paths.map((p) => p.name).toSet());
+    final copy = path.mirrored(name, _fieldHeight);
+    copy.generateAndSavePath();
+    _paths.add(copy);
+    return copy;
+  }
+
+  void _mirrorPath(PathPlannerPath path) {
+    late PathPlannerPath copy;
+    setState(() {
+      copy = _addMirroredPath(path);
+      _sortPaths(_pathSortValue);
+    });
+    _showMirrorMessage('Created "${copy.name}"');
+  }
+
+  /// Makes a mirrored copy of an auto, including mirrored copies of the paths it uses
+  void _mirrorAuto(PathPlannerAuto auto) {
+    final renames = <String, String>{};
+    int missing = 0;
+    late PathPlannerAuto copy;
+
+    setState(() {
+      for (final name in auto.getAllPathNames().toSet()) {
+        final path = _paths.firstWhereOrNull((p) => p.name == name);
+        if (path == null) {
+          missing++;
+          continue;
+        }
+        renames[name] = _addMirroredPath(path).name;
+      }
+
+      copy = auto.duplicate(
+          mirroredName(auto.name, _autos.map((a) => a.name).toSet()));
+      copy.replacePathNames(renames);
+      copy.saveFile();
+      _autos.add(copy);
+      _sortPaths(_pathSortValue);
+      _sortAutos(_autoSortValue);
+    });
+
+    _showMirrorMessage(
+        'Created "${copy.name}" with ${renames.length} mirrored path${renames.length == 1 ? '' : 's'}${missing > 0 ? ' ($missing path${missing == 1 ? '' : 's'} not found)' : ''}');
+  }
+
+  void _showMirrorMessage(String text) {
+    ScaffoldMessenger.of(this.context)
+        .showSnackBar(SnackBar(content: Text(text)));
+  }
+
   void _renamePath(PathPlannerPath path, String newName, BuildContext context) {
     List<String> pathNames = [];
     for (PathPlannerPath p in _paths) {
@@ -1163,6 +1218,7 @@ class _ProjectPageState extends State<ProjectPage> {
           _sortAutos(_autoSortValue);
         });
       },
+      onMirrored: _autos[i].choreoAuto ? null : () => _mirrorAuto(_autos[i]),
       onDeleted: () {
         _autos[i].delete();
         setState(() {
