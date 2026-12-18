@@ -8,6 +8,7 @@ import 'package:pathplanner/robot_features/line_feature.dart';
 import 'package:pathplanner/robot_features/rounded_rect_feature.dart';
 import 'package:pathplanner/trajectory/dc_motor.dart';
 import 'package:pathplanner/util/path_painter_util.dart';
+import 'package:pathplanner/util/config_checks.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/util/wpimath/units.dart';
@@ -110,6 +111,52 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
     _optimalCurrentLimit = _calculateOptimalCurrentLimit();
     _maxAccel = _calculateMaxAccel();
     _maxAngAccel = _calculateMaxAngAccel();
+  }
+
+  List<Widget> _buildConfigWarnings(ColorScheme colorScheme) {
+    final warnings = robotConfigWarnings(
+      massKg: _mass,
+      moi: _moi,
+      wheelRadiusM: _wheelRadius,
+      maxDriveSpeed: _maxDriveSpeed,
+      wheelCOF: _wheelCOF,
+      trackwidthM: _trackwidth,
+    );
+    if (warnings.isEmpty) return [];
+    return [
+      Container(
+        key: const ValueKey('config-warnings'),
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.orange.withValues(alpha: 0.10),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: Colors.orange.withValues(alpha: 0.5)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final w in warnings)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(Icons.warning_amber_rounded,
+                        size: 16, color: Colors.orange[300]),
+                    const SizedBox(width: 6),
+                    Expanded(
+                        child: Text(w,
+                            style: TextStyle(
+                                fontSize: 12,
+                                color: colorScheme.onSurfaceVariant))),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+    ];
   }
 
   @override
@@ -821,6 +868,7 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                   ),
                 ),
               ),
+              ..._buildConfigWarnings(colorScheme),
               Tooltip(
                 richMessage: WidgetSpan(
                   alignment: PlaceholderAlignment.baseline,
