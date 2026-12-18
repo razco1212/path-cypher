@@ -41,6 +41,7 @@ class PrefsKeys {
   static const String explorerWidth = 'explorerWidth';
   static const String explorerVisible = 'explorerVisible';
   static const String lockedAutos = 'lockedAutos';
+  static const String imperialUnits = 'imperialUnits';
   static const String lockedPaths = 'lockedPaths';
   static const String windowMaximized = 'windowMaximized';
   static const String windowWidth = 'windowWidth';
@@ -64,6 +65,7 @@ class Defaults {
   static const double robotWidth = 0.9;
   static const double robotLength = 0.9;
   static const bool holonomicMode = true;
+  static const bool imperialUnits = false;
   static const double projectLeftWeight = 0.5;
   static const double editorTreeWeight = 0.5;
   static const String ntServerAddress = '10.30.15.2';

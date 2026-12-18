@@ -5,6 +5,58 @@ import 'package:pathplanner/widgets/number_text_field.dart';
 
 void main() {
   _unitTests();
+  group('feet mode', () {
+    setUp(() => NumberTextField.imperial = true);
+    tearDown(() => NumberTextField.imperial = false);
+
+    testWidgets('shows lengths in feet and stores meters',
+        (widgetTester) async {
+      num? lastSubmit;
+
+      await widgetTester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: NumberTextField(
+            initialValue: 3.048, // meters
+            label: 'X Position (M)',
+            onSubmitted: (value) => lastSubmit = value,
+          ),
+        ),
+      ));
+
+      expect(find.text('10.000'), findsOneWidget); // 3.048 m = 10 ft
+      expect(find.text('X Position (FT)'), findsOneWidget);
+
+      var textField = find.byType(TextField);
+
+      // A plain number is feet
+      await widgetTester.enterText(textField, '5');
+      await widgetTester.testTextInput.receiveAction(TextInputAction.done);
+      await widgetTester.pump();
+      expect(lastSubmit, closeTo(1.524, 1e-6));
+
+      // Typed units still work
+      await widgetTester.enterText(textField, '12in');
+      await widgetTester.testTextInput.receiveAction(TextInputAction.done);
+      await widgetTester.pump();
+      expect(lastSubmit, closeTo(0.3048, 1e-6));
+    });
+
+    testWidgets('speeds too, other fields are untouched', (widgetTester) async {
+      await widgetTester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: Column(children: [
+            NumberTextField(initialValue: 3.048, label: 'Max Velocity (M/S)'),
+            NumberTextField(initialValue: 90, label: 'Rotation (Deg)'),
+          ]),
+        ),
+      ));
+
+      expect(find.text('Max Velocity (FT/S)'), findsOneWidget);
+      expect(find.text('10.000'), findsOneWidget);
+      expect(find.text('Rotation (Deg)'), findsOneWidget);
+      expect(find.text('90.000'), findsOneWidget);
+    });
+  });
   testWidgets('enter text', (widgetTester) async {
     num? lastSubmit;
 

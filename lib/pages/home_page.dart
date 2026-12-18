@@ -18,6 +18,7 @@ import 'package:pathplanner/services/log.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
 import 'package:pathplanner/services/update_checker.dart';
 import 'package:pathplanner/util/prefs.dart';
+import 'package:pathplanner/widgets/number_text_field.dart';
 import 'package:pathplanner/widgets/custom_appbar.dart';
 import 'package:pathplanner/widgets/field_image.dart';
 import 'package:pathplanner/widgets/dialogs/settings_dialog.dart';
@@ -73,6 +74,9 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKeyEvent);
+
+    NumberTextField.imperial =
+        widget.prefs.getBool(PrefsKeys.imperialUnits) ?? Defaults.imperialUnits;
 
     _animController = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 250));
@@ -462,6 +466,8 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
   }
 
   void _onProjectSettingsChanged() {
+    NumberTextField.imperial =
+        widget.prefs.getBool(PrefsKeys.imperialUnits) ?? Defaults.imperialUnits;
     ProjectPage.settingsUpdated = true;
     _saveProjectSettingsToFile(_projectDir!);
 

@@ -45,6 +45,7 @@ class _AppSettingsState extends State<AppSettings> {
   late bool _hotReload;
   late FieldImage _selectedField;
   late Color _teamColor;
+  late bool _imperial;
   late String _pplibClientHost;
 
   @override
@@ -67,6 +68,8 @@ class _AppSettingsState extends State<AppSettings> {
         widget.prefs.getBool(PrefsKeys.holonomicMode) ?? Defaults.holonomicMode;
     _hotReload = widget.prefs.getBool(PrefsKeys.hotReloadEnabled) ??
         Defaults.hotReloadEnabled;
+    _imperial =
+        widget.prefs.getBool(PrefsKeys.imperialUnits) ?? Defaults.imperialUnits;
     _selectedField = widget.selectedField;
     _teamColor =
         Color(widget.prefs.getInt(PrefsKeys.teamColor) ?? Defaults.teamColor);
@@ -262,6 +265,19 @@ class _AppSettingsState extends State<AppSettings> {
                       widget.prefs.setBool(PrefsKeys.holonomicMode, value);
                       setState(() {
                         _holonomicMode = value;
+                      });
+                      widget.onSettingsChanged();
+                    },
+                  ),
+                  FilterChip.elevated(
+                    label: const Text('Feet instead of meters'),
+                    selected: _imperial,
+                    backgroundColor: colorScheme.surfaceContainerHigh,
+                    onSelected: (value) {
+                      widget.prefs.setBool(PrefsKeys.imperialUnits, value);
+                      NumberTextField.imperial = value;
+                      setState(() {
+                        _imperial = value;
                       });
                       widget.onSettingsChanged();
                     },

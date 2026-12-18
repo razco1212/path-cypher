@@ -5,6 +5,11 @@ import 'package:flutter/services.dart';
 import 'package:function_tree/function_tree.dart';
 
 class NumberTextField extends StatelessWidget {
+  /// Show lengths and speeds in feet instead of meters. Values are always stored in
+  /// meters, this only changes what is shown and how plain numbers are read.
+  static bool imperial = false;
+  static const double _feet = 0.3048;
+
   final num initialValue;
   final String label;
   final double height;
@@ -33,7 +38,7 @@ class NumberTextField extends StatelessWidget {
     TextEditingController? controller,
   }) {
     _controller = controller ?? TextEditingController();
-    _controller.text = initialValue.toStringAsFixed(precision);
+    _controller.text = (initialValue / _scale).toStringAsFixed(precision);
   }
 
   @override
@@ -86,7 +91,7 @@ class NumberTextField extends StatelessWidget {
             style: const TextStyle(fontSize: 14),
             decoration: InputDecoration(
               contentPadding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
-              labelText: label,
+              labelText: _displayLabel,
               border:
                   OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
             ),
@@ -97,6 +102,17 @@ class NumberTextField extends StatelessWidget {
   }
 
   bool get _isLength => label.contains('(M)');
+
+  /// How many meters one displayed unit is (1 when showing meters)
+  double get _scale =>
+      imperial && (_isLength || label.contains('(M/S')) ? _feet : 1.0;
+
+  String get _displayLabel => _scale == 1.0
+      ? label
+      : label
+          .replaceAll('(M/S²)', '(FT/S²)')
+          .replaceAll('(M/S)', '(FT/S)')
+          .replaceAll('(M)', '(FT)');
   bool get _isMass => label.contains('(KG)');
 
   static const Map<String, double> _lengthUnits = {
@@ -118,7 +134,8 @@ class NumberTextField extends StatelessWidget {
     try {
       String text = val.trim().toLowerCase();
       final units = <String, double>{
-        if (_isLength) ..._lengthUnits,
+        if (_isLength)
+          for (final e in _lengthUnits.entries) e.key: e.value / _scale,
         if (_isMass) ..._massUnits,
       };
       if (units.isNotEmpty) {
@@ -129,7 +146,8 @@ class NumberTextField extends StatelessWidget {
           (m) => '(${m.group(1)}*${units[m.group(2)]})',
         );
       }
-      return text.interpret();
+      // Plain numbers are in the displayed unit, the result is always meters
+      return text.interpret() * _scale;
     } catch (_) {
       return initialValue;
     }
