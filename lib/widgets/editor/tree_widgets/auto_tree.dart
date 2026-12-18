@@ -9,6 +9,7 @@ import 'package:undo/undo.dart';
 class AutoTree extends StatefulWidget {
   final PathPlannerAuto auto;
   final List<String> allPathNames;
+  final List<String> warnings;
   final ValueChanged<String?>? onPathHovered;
   final VoidCallback? onSideSwapped;
   final VoidCallback? onAutoChanged;
@@ -21,6 +22,7 @@ class AutoTree extends StatefulWidget {
     super.key,
     required this.auto,
     required this.allPathNames,
+    this.warnings = const [],
     this.onPathHovered,
     this.onSideSwapped,
     this.onAutoChanged,
@@ -41,6 +43,45 @@ class _AutoTreeState extends State<AutoTree> {
   void dispose() {
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Widget _buildWarnings(ColorScheme colorScheme) {
+    return Container(
+      key: const ValueKey('auto-gap-warning'),
+      margin: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: Colors.orange.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: Colors.orange.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.warning_amber_rounded,
+              color: Colors.orange, size: 20),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Paths do not connect',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                for (final w in widget.warnings)
+                  Text(w, style: const TextStyle(fontSize: 12.5)),
+                const SizedBox(height: 2),
+                Text(
+                  'The robot will jump or drive an unplanned gap between them.',
+                  style: TextStyle(
+                      fontSize: 12, color: colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -92,6 +133,7 @@ class _AutoTreeState extends State<AutoTree> {
               controller: _scrollController,
               child: Column(
                 children: [
+                  if (widget.warnings.isNotEmpty) _buildWarnings(colorScheme),
                   Card(
                     elevation: 1.0,
                     color: colorScheme.surface,

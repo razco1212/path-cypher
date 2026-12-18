@@ -33,6 +33,37 @@ void main() {
     expect(find.textContaining('Simulated Driving Time'), findsOneWidget);
   });
 
+  testWidgets('shows a warning when paths do not connect',
+      (widgetTester) async {
+    await widgetTester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: AutoTree(
+          auto: auto,
+          undoStack: ChangeStack(),
+          allPathNames: const [],
+          warnings: const ['"A" ends 1.20 m away from where "B" starts'],
+        ),
+      ),
+    ));
+
+    expect(find.byKey(const ValueKey('auto-gap-warning')), findsOneWidget);
+    expect(find.textContaining('"A" ends 1.20 m away'), findsOneWidget);
+  });
+
+  testWidgets('no warning box when paths connect', (widgetTester) async {
+    await widgetTester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: AutoTree(
+          auto: auto,
+          undoStack: ChangeStack(),
+          allPathNames: const [],
+        ),
+      ),
+    ));
+
+    expect(find.byKey(const ValueKey('auto-gap-warning')), findsNothing);
+  });
+
   testWidgets('swap side button', (widgetTester) async {
     await widgetTester.pumpWidget(MaterialApp(
       home: Scaffold(

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:pathplanner/util/auto_gaps.dart';
 import 'package:multi_split_view/multi_split_view.dart';
 import 'package:pathplanner/auto/pathplanner_auto.dart';
 import 'package:pathplanner/path/choreo_path.dart';
@@ -183,6 +184,11 @@ class _SplitAutoEditorState extends State<SplitAutoEditor>
                     auto: widget.auto,
                     autoRuntime: _simTraj?.states.last.timeSeconds,
                     allPathNames: widget.allPathNames,
+                    warnings: [
+                      for (final gap
+                          in findAutoGaps(widget.auto, widget.autoPaths))
+                        gap.toString(),
+                    ],
                     onRenderAuto: () {
                       if (_simTraj != null) {
                         showDialog(
