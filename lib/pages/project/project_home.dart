@@ -6,6 +6,7 @@ import 'package:pathplanner/path/pathplanner_path.dart';
 /// The start page of a project: create things, search, and jump back into your work.
 class ProjectHome extends StatefulWidget {
   final String projectName;
+  final List<String> unreadableFiles;
   final List<PathPlannerPath> paths;
   final List<String> pathFolders;
   final List<PathPlannerAuto> autos;
@@ -35,6 +36,7 @@ class ProjectHome extends StatefulWidget {
   const ProjectHome({
     super.key,
     required this.projectName,
+    this.unreadableFiles = const [],
     required this.paths,
     required this.pathFolders,
     required this.autos,
@@ -118,6 +120,8 @@ class _ProjectHomeState extends State<ProjectHome> {
         padding: const EdgeInsets.fromLTRB(28, 24, 28, 40),
         children: [
           _buildHeader(colorScheme),
+          if (widget.unreadableFiles.isNotEmpty)
+            _buildUnreadableWarning(colorScheme),
           const SizedBox(height: 20),
           _buildQuickActions(colorScheme),
           const SizedBox(height: 24),
@@ -240,6 +244,36 @@ class _ProjectHomeState extends State<ProjectHome> {
           label: const Text('Events & links'),
         ),
       ],
+    );
+  }
+
+  /// Files that could not be read are hidden from the lists but would still be deployed
+  /// to the robot, where an invalid file can stop the robot code from starting.
+  Widget _buildUnreadableWarning(ColorScheme colorScheme) {
+    final files = widget.unreadableFiles;
+    return Container(
+      key: const ValueKey('unreadable-warning'),
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.error.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: colorScheme.error.withValues(alpha: 0.5)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.warning_amber_rounded, color: colorScheme.error),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              '${files.length} file${files.length == 1 ? '' : 's'} could not be read: '
+              '${files.join(', ')}. They are hidden here but still get deployed to the '
+              'robot, which can stop the robot code from starting. Fix or delete them.',
+            ),
+          ),
+        ],
+      ),
     );
   }
 

@@ -1084,6 +1084,35 @@ void main() {
         isTrue);
   });
 
+  testWidgets('home: warns about files that cannot be read',
+      (widgetTester) async {
+    await pumpTabProject(widgetTester);
+    expect(find.byKey(const ValueKey('unreadable-warning')), findsNothing);
+
+    // Reload the project with a broken auto file in it
+    await fs
+        .file(join(deployPath, 'autos', 'broken.auto'))
+        .writeAsString('{ not json');
+    await widgetTester.pumpWidget(const SizedBox());
+    await widgetTester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: ProjectPage(
+          prefs: prefs,
+          fieldImage: FieldImage.defaultField,
+          pathplannerDirectory: fs.directory(deployPath),
+          choreoDirectory: fs.directory(join(deployPath, 'choreo')),
+          fs: fs,
+          undoStack: ChangeStack(),
+          shortcuts: false,
+        ),
+      ),
+    ));
+    await widgetTester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('unreadable-warning')), findsOneWidget);
+    expect(find.textContaining('broken.auto'), findsOneWidget);
+  });
+
   testWidgets('mirroring a path creates a mirrored copy on disk',
       (widgetTester) async {
     await pumpTabProject(widgetTester);

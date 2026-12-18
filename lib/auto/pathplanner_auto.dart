@@ -82,9 +82,14 @@ class PathPlannerAuto {
     };
   }
 
+  /// Names of `.auto` files that could not be read the last time autos were loaded.
+  /// They are still deployed to the robot, so the UI warns about them.
+  static List<String> unreadableFiles = [];
+
   static Future<List<PathPlannerAuto>> loadAllAutosInDir(
       String autosDir, FileSystem fs) async {
     List<PathPlannerAuto> autos = [];
+    unreadableFiles = [];
 
     List<FileSystemEntity> files = fs.directory(autosDir).listSync();
     for (FileSystemEntity e in files) {
@@ -105,6 +110,7 @@ class PathPlannerAuto {
 
           autos.add(auto);
         } catch (ex, stack) {
+          unreadableFiles.add(basename(e.path));
           Log.error('Failed to load auto', ex, stack);
         }
       }

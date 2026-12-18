@@ -283,6 +283,10 @@ class _ProjectPageState extends State<ProjectPage> {
     final projectView = ProjectHome(
       key: const ValueKey('project-home'),
       projectName: _projectName(),
+      unreadableFiles: [
+        ...PathPlannerPath.unreadableFiles,
+        ...PathPlannerAuto.unreadableFiles,
+      ],
       paths: _paths,
       pathFolders: _pathFolders,
       autos: _autos,

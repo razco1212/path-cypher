@@ -188,9 +188,14 @@ class PathPlannerPath {
     }
   }
 
+  /// Names of `.path` files that could not be read the last time paths were loaded.
+  /// They are still deployed to the robot, so the UI warns about them.
+  static List<String> unreadableFiles = [];
+
   static Future<List<PathPlannerPath>> loadAllPathsInDir(
       String pathsDir, FileSystem fs) async {
     List<PathPlannerPath> paths = [];
+    unreadableFiles = [];
 
     List<FileSystemEntity> files = fs.directory(pathsDir).listSync();
     for (FileSystemEntity e in files) {
@@ -211,6 +216,7 @@ class PathPlannerPath {
 
           paths.add(path);
         } catch (ex, stack) {
+          unreadableFiles.add(basename(e.path));
           Log.error('Failed to load path', ex, stack);
         }
       }
