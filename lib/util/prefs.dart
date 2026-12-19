@@ -58,6 +58,8 @@ class PrefsKeys {
   static const String bumperOffsetX = 'bumperOffsetX';
   static const String bumperOffsetY = 'bumperOffsetY';
   static const String robotFeatures = 'robotFeatures';
+  static const String claudeApiKey = 'claudeApiKey';
+  static const String aiModel = 'aiModel';
 }
 
 class Defaults {
