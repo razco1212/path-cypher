@@ -15,133 +15,13 @@ import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/util/auto_gaps.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 
-const String aiSystemPrompt = '''
-You are the assistant inside a PathPlanner desktop app used by an FRC robotics team.
-You help them check their paths and autos and build new ones.
-
-Coordinates are in meters on the field, with the origin at the bottom left corner of the
-field image, x to the right (towards the red alliance) and y up. Angles are degrees,
-counter clockwise, 0 pointing to +x. Paths are drawn from the blue alliance side.
-
-Call list_project before talking about the project, and read the paths or autos you are
-asked about instead of guessing. You cannot see obstacles or game pieces on the field,
-so when you place a waypoint say that the team should look at it on the field.
-
-You can create new paths and new autos. You cannot change or delete existing ones, so
-when something existing is wrong, explain what to change. The user is asked to approve
-everything you create.
-
-The people you talk to may not be experts. Answer briefly, in plain language, in the
-language they write in. Plain text only, no markdown headings or tables.
-''';
-
-const List<Map<String, dynamic>> aiProjectToolDefinitions = [
-  {
-    'name': 'list_project',
-    'description':
-        'Field size, default constraints, event/command names, and every path (with start and end) and auto in the project.',
-    'input_schema': {'type': 'object', 'properties': {}},
-  },
-  {
-    'name': 'read_item',
-    'description': 'The full file contents of one path or auto.',
-    'input_schema': {
-      'type': 'object',
-      'properties': {
-        'kind': {
-          'type': 'string',
-          'enum': ['path', 'auto']
-        },
-        'name': {'type': 'string'},
-      },
-      'required': ['kind', 'name'],
-    },
-  },
-  {
-    'name': 'check_project',
-    'description':
-        'Runs the app\'s automatic checks: gaps between paths in an auto, empty commands, empty autos and points outside the field.',
-    'input_schema': {'type': 'object', 'properties': {}},
-  },
-  {
-    'name': 'create_path',
-    'description':
-        'Creates a new path through the given waypoints. The robot drives them in order.',
-    'input_schema': {
-      'type': 'object',
-      'properties': {
-        'name': {'type': 'string', 'description': 'New, unused file name'},
-        'waypoints': {
-          'type': 'array',
-          'description': 'At least 2 points',
-          'items': {
-            'type': 'object',
-            'properties': {
-              'x': {'type': 'number'},
-              'y': {'type': 'number'},
-              'heading': {
-                'type': 'number',
-                'description':
-                    'Direction of travel through this point in degrees. Omit to have it computed.'
-              },
-            },
-            'required': ['x', 'y'],
-          },
-        },
-        'start_rotation': {
-          'type': 'number',
-          'description': 'Robot facing at the start, degrees'
-        },
-        'end_rotation': {
-          'type': 'number',
-          'description': 'Robot facing at the end, degrees'
-        },
-      },
-      'required': ['name', 'waypoints'],
-    },
-  },
-  {
-    'name': 'create_auto',
-    'description':
-        'Creates a new auto that runs the steps one after the other.',
-    'input_schema': {
-      'type': 'object',
-      'properties': {
-        'name': {'type': 'string', 'description': 'New, unused file name'},
-        'steps': {
-          'type': 'array',
-          'items': {
-            'type': 'object',
-            'properties': {
-              'type': {
-                'type': 'string',
-                'enum': ['path', 'command', 'wait']
-              },
-              'name': {
-                'type': 'string',
-                'description': 'Path name or named command name'
-              },
-              'seconds': {'type': 'number', 'description': 'For wait steps'},
-            },
-            'required': ['type'],
-          },
-        },
-      },
-      'required': ['name', 'steps'],
-    },
-  },
-];
-
-/// The project operations the assistant may use
-class AiProjectTools {
+/// Reads, checks and creates paths and autos, using the app's own code
+class ProjectTools {
   final List<PathPlannerPath> Function() paths;
   final List<PathPlannerAuto> Function() autos;
   final Set<String> Function() events;
   final Size Function() fieldSize;
   final PathConstraints Function() defaultConstraints;
-
-  /// Asks the user whether something may be created
-  final Future<bool> Function(String title, String details) confirm;
 
   /// Builds (and saves) a new item and shows it in the app
   final PathPlannerPath Function(String name) newPath;
@@ -149,13 +29,12 @@ class AiProjectTools {
   final void Function(PathPlannerPath path) addPath;
   final void Function(PathPlannerAuto auto) addAuto;
 
-  AiProjectTools({
+  ProjectTools({
     required this.paths,
     required this.autos,
     required this.events,
     required this.fieldSize,
     required this.defaultConstraints,
-    required this.confirm,
     required this.newPath,
     required this.newAuto,
     required this.addPath,
@@ -323,12 +202,6 @@ class AiProjectTools {
       ));
     }
 
-    final approved = await confirm('Create path "$name"?',
-        'It goes through ${anchors.map(_point).join(' → ')}');
-    if (!approved) return 'The user did not approve creating this path.';
-    // The project may have changed while the question was open
-    _newName(name, paths().map((p) => p.name));
-
     num rotation(dynamic v) => v is num ? v : 0;
     final path = newPath(name);
     path.waypoints = waypoints;
@@ -338,7 +211,7 @@ class AiProjectTools {
         0, Rotation2d.fromDegrees(rotation(input['end_rotation'])));
     addPath(path);
 
-    return 'Created path "$name".';
+    return 'Created path "$name": ${anchors.map(_point).join(' -> ')}';
   }
 
   Future<String> _createAuto(Map<String, dynamic> input) async {
@@ -381,15 +254,6 @@ class AiProjectTools {
       }
     }
 
-    final approved = await confirm(
-        'Create auto "$name"?',
-        [
-          for (int i = 0; i < description.length; i++)
-            '${i + 1}. ${description[i]}'
-        ].join('\n'));
-    if (!approved) return 'The user did not approve creating this auto.';
-    _newName(name, autos().map((a) => a.name));
-
     final auto = newAuto(name);
     auto.sequence = SequentialCommandGroup(commands: commands);
     addAuto(auto);
@@ -397,7 +261,7 @@ class AiProjectTools {
 
     final gaps = findAutoGaps(auto, paths());
     return gaps.isEmpty
-        ? 'Created auto "$name".'
+        ? 'Created auto "$name": ${description.join(', ')}'
         : 'Created auto "$name". Warning: ${gaps.join('; ')}';
   }
 }

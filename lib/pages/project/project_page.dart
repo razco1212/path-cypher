@@ -4,9 +4,6 @@ import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:file/file.dart';
 import 'package:flutter/material.dart';
-import 'package:pathplanner/pages/project/assistant_panel.dart';
-import 'package:pathplanner/services/ai_project_tools.dart';
-import 'package:pathplanner/services/ai_session.dart';
 import 'package:pathplanner/util/event_usage.dart';
 import 'package:pathplanner/util/mirror.dart';
 import 'package:flutter/services.dart';
@@ -109,9 +106,6 @@ class _ProjectPageState extends State<ProjectPage> {
   late bool _explorerVisible;
   late double _explorerWidth;
 
-  bool _assistantVisible = false;
-  late final AiSession _assistant = _createAssistant();
-
   FileSystem get fs => widget.fs;
 
   @override
@@ -186,7 +180,6 @@ class _ProjectPageState extends State<ProjectPage> {
     }
     _chorWatcherSub?.cancel();
 
-    _assistant.dispose();
     _pathSearchController.dispose();
     _autoSearchController.dispose();
     super.dispose();
@@ -825,77 +818,6 @@ class _ProjectPageState extends State<ProjectPage> {
     _openTab(WorkspaceTabKind.auto, auto);
   }
 
-  AiSession _createAssistant() {
-    final tools = AiProjectTools(
-      paths: () => _paths,
-      autos: () => _autos,
-      events: () => ProjectPage.events,
-      fieldSize: () => widget.fieldImage.getFieldSizeMeters(),
-      defaultConstraints: _getDefaultConstraints,
-      confirm: _confirmAssistantAction,
-      newPath: (name) => PathPlannerPath.defaultPath(
-        pathDir: _pathsDirectory.path,
-        name: name,
-        fs: fs,
-        constraints: _getDefaultConstraints(),
-      ),
-      newAuto: (name) => PathPlannerAuto.defaultAuto(
-        autoDir: _autosDirectory.path,
-        name: name,
-        fs: fs,
-      ),
-      addPath: (path) {
-        path.generateAndSavePath();
-        setState(() {
-          _paths.add(path);
-          _sortPaths(_pathSortValue);
-        });
-        _openPath(path);
-      },
-      addAuto: (auto) {
-        auto.saveFile();
-        setState(() {
-          _autos.add(auto);
-          _sortAutos(_autoSortValue);
-        });
-        _openTab(WorkspaceTabKind.auto, auto);
-      },
-    );
-
-    return AiSession(
-      tools: aiProjectToolDefinitions,
-      systemPrompt: aiSystemPrompt,
-      runTool: (name, input) {
-        if (!mounted) throw StateError('The project was closed');
-        return tools.run(name, input);
-      },
-    );
-  }
-
-  Future<bool> _confirmAssistantAction(String title, String details) async {
-    if (!mounted) return false;
-    final approved = await showDialog<bool>(
-      context: this.context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: SingleChildScrollView(child: Text(details)),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Create'),
-          ),
-        ],
-      ),
-    );
-    // The project may have been switched while the question was open
-    return mounted && (approved ?? false);
-  }
-
   Widget _buildExplorer() {
     return ProjectExplorer(
       key: const ValueKey('explorer'),
@@ -951,16 +873,6 @@ class _ProjectPageState extends State<ProjectPage> {
           onClosed: (i) => setState(() => _closeTab(_tabs[i - 1])),
           onCloseOthers: _closeOtherTabs,
           onCloseAll: _closeAllTabs,
-          trailing: Tooltip(
-            message: 'AI assistant',
-            child: TextButton.icon(
-              key: const ValueKey('assistant-toggle'),
-              onPressed: () =>
-                  setState(() => _assistantVisible = !_assistantVisible),
-              icon: const Icon(Icons.auto_awesome_rounded, size: 18),
-              label: const Text('AI'),
-            ),
-          ),
         ),
         Expanded(
           key: const ValueKey('workspace'),
@@ -1021,20 +933,6 @@ class _ProjectPageState extends State<ProjectPage> {
             ),
           ),
         Expanded(key: const ValueKey('main-area'), child: main),
-        if (_assistantVisible)
-          Container(
-            key: const ValueKey('assistant-box'),
-            width: 340,
-            decoration: BoxDecoration(
-              border:
-                  Border(left: BorderSide(color: colorScheme.outlineVariant)),
-            ),
-            child: AssistantPanel(
-              session: _assistant,
-              prefs: widget.prefs,
-              onClose: () => setState(() => _assistantVisible = false),
-            ),
-          ),
       ],
     );
   }
