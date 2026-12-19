@@ -26,6 +26,7 @@ class ErrorPopup extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      debugShowCheckedModeBanner: false,
       title: 'Error',
       theme: ThemeData(
         useMaterial3: true,

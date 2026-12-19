@@ -17,13 +17,15 @@ class WelcomePage extends StatelessWidget {
     return Scaffold(
       appBar: CustomAppBar(
         titleWidget: const Text(
-          'PathPlanner',
+          'Cypher Planner',
           style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
         ),
         automaticallyImplyLeading: false,
       ),
+      // Scrolls instead of overflowing in a small window
       body: Center(
-        child: ConstrainedBox(
+        child: SingleChildScrollView(
+            child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -35,7 +37,7 @@ class WelcomePage extends StatelessWidget {
               ).animate().fadeIn(duration: 300.ms).scaleXY(begin: 0.9),
               const SizedBox(height: 20),
               Text(
-                'PathPlanner',
+                'Cypher Planner',
                 style: TextStyle(
                     fontSize: 40,
                     fontWeight: FontWeight.w700,
@@ -88,7 +90,7 @@ class WelcomePage extends StatelessWidget {
                   .slideY(begin: 0.1, curve: Curves.easeOut),
             ],
           ),
-        ),
+        )),
       ),
     );
   }

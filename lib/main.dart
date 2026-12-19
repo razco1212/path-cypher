@@ -37,7 +37,7 @@ void main() async {
           minimumSize: Size(400, 280),
           maximumSize: Size(400, 280),
           center: true,
-          title: 'PathPlanner Error',
+          title: 'Cypher Planner Error',
           titleBarStyle: TitleBarStyle.normal,
         );
 
@@ -80,7 +80,7 @@ void main() async {
       size: const Size(1280, 720),
       minimumSize: const Size(640, 360),
       center: true,
-      title: 'PathPlanner',
+      title: 'Cypher Planner',
       titleBarStyle:
           Platform.isMacOS ? TitleBarStyle.normal : TitleBarStyle.hidden,
     );
@@ -283,8 +283,9 @@ class _PathPlannerState extends State<PathPlanner> with WindowListener {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      debugShowCheckedModeBanner: false,
       navigatorKey: _navigatorKey,
-      title: 'PathPlanner',
+      title: 'Cypher Planner',
       builder: (context, child) => Listener(
         // Mouse "back" button goes back from an open path or auto, like a web browser
         onPointerDown: (event) {

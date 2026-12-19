@@ -39,6 +39,6 @@ void main() {
 
     expect(find.byType(HomePage), findsOneWidget);
     expect(find.byType(CustomAppBar), findsOneWidget);
-    expect(find.text('PathPlanner'), findsOneWidget);
+    expect(find.text('Cypher Planner'), findsOneWidget);
   });
 }

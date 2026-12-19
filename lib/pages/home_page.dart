@@ -230,7 +230,7 @@ class _HomePageState extends State<HomePage> with TickerProviderStateMixin {
       key: _key,
       appBar: CustomAppBar(
         titleWidget: Text(
-          _projectDir == null ? 'PathPlanner' : basename(_projectDir!.path),
+          _projectDir == null ? 'Cypher Planner' : basename(_projectDir!.path),
           style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
         ),
       ),
