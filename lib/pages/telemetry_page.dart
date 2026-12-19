@@ -11,6 +11,7 @@ import 'package:pathplanner/services/pplib_telemetry.dart';
 import 'package:pathplanner/util/path_painter_util.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
+import 'package:pathplanner/widgets/dialogs/match_report_dialog.dart';
 import 'package:pathplanner/widgets/field_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -163,6 +164,30 @@ class _TelemetryPageState extends State<TelemetryPage> {
 
   @override
   Widget build(BuildContext context) {
+    // Reports stay reachable after the robot disconnects
+    return Stack(
+      children: [
+        Positioned.fill(child: _buildLive(context)),
+        Positioned(
+          left: 8,
+          top: 8,
+          child: FilledButton.tonalIcon(
+            onPressed: () => showDialog(
+              context: context,
+              builder: (context) => MatchReportDialog(
+                recorder: widget.telemetry.recorder,
+                fieldImage: widget.fieldImage,
+              ),
+            ),
+            icon: const Icon(Icons.assessment_rounded, size: 18),
+            label: const Text('Match reports'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLive(BuildContext context) {
     if (!_connected) {
       return Center(
         child: Column(

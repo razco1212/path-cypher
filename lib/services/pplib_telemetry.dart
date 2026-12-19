@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:nt4/nt4.dart';
 import 'package:pathplanner/auto/pathplanner_auto.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
+import 'package:pathplanner/services/match_recorder.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 
 /// One NT4 connection to a single address.
@@ -50,6 +51,9 @@ class PPLibTelemetry {
   final Map<String, _Conn> _conns = {};
   late _Conn _active;
 
+  /// Records autos for the match reports, whatever page is open
+  final MatchRecorder recorder = MatchRecorder();
+
   final StreamController<bool> _statusController =
       StreamController<bool>.broadcast();
   final StreamController<List<num>> _velController =
@@ -82,9 +86,11 @@ class PPLibTelemetry {
       });
       conn.currentPose.stream().listen((pose) {
         if (isActive()) {
-          _poseController.add((pose is List<int>)
+          final decoded = (pose is List<int>)
               ? Pose2d.fromBytes(Uint8List.fromList(pose))
-              : null);
+              : null;
+          recorder.addPose(decoded);
+          _poseController.add(decoded);
         }
       });
       conn.activePath.stream().listen((poses) {
@@ -96,9 +102,11 @@ class PPLibTelemetry {
       });
       conn.targetPose.stream().listen((pose) {
         if (isActive()) {
-          _targetController.add((pose is List<int>)
+          final decoded = (pose is List<int>)
               ? Pose2d.fromBytes(Uint8List.fromList(pose))
-              : null);
+              : null;
+          recorder.addTarget(decoded);
+          _targetController.add(decoded);
         }
       });
       return conn;

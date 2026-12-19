@@ -127,6 +127,7 @@ void main() async {
 
     PPLibTelemetry telemetry =
         PPLibTelemetry(serverBaseAddress: telemetryAddress);
+    telemetry.recorder.attach(prefs);
 
     runApp(PathPlanner(
       appVersion: packageInfo.version,
