@@ -115,6 +115,15 @@ class _ProjectPageState extends State<ProjectPage> {
   // Open editors. _activeTab 0 is the project overview, tab i is _tabs[i - 1].
   final List<WorkspaceTab> _tabs = [];
   int _activeTab = 0;
+
+  /// The tabs that were open when this page was left, to open them again
+  static ({
+    SharedPreferences prefs,
+    String project,
+    List<({WorkspaceTabKind kind, String name})> tabs,
+    int active
+  })? _leftOpen;
+
   // The tabs the user visited before the current one (null = project overview)
   final List<WorkspaceTab?> _tabHistory = [];
 
@@ -210,6 +219,14 @@ class _ProjectPageState extends State<ProjectPage> {
 
   @override
   void dispose() {
+    if (!_loading) {
+      _leftOpen = (
+        prefs: widget.prefs,
+        project: widget.pathplannerDirectory.path,
+        tabs: [for (final t in _tabs) (kind: t.kind, name: t.name)],
+        active: _activeTab,
+      );
+    }
     HardwareKeyboard.instance.removeHandler(_onTabKeyEvent);
     if (ProjectPage.backHandler == _goBackOneTab) {
       ProjectPage.backHandler = null;
@@ -288,6 +305,7 @@ class _ProjectPageState extends State<ProjectPage> {
       _sortPaths(_pathSortValue);
       _sortAutos(_autoSortValue);
 
+      if (_loading) _reopenTabs();
       _retargetTabs();
 
       _loading = false;
@@ -628,6 +646,22 @@ class _ProjectPageState extends State<ProjectPage> {
   }
 
   /// Opens the item in a tab, or switches to its tab if it is already open
+  /// Shows what was open before the user went to another page of the app
+  void _reopenTabs() {
+    final left = _leftOpen;
+    if (left == null ||
+        !identical(left.prefs, widget.prefs) ||
+        left.project != widget.pathplannerDirectory.path) {
+      return;
+    }
+    for (int i = 0; i < left.tabs.length; i++) {
+      final item = _findItem(left.tabs[i].kind, left.tabs[i].name);
+      if (item == null) continue;
+      _tabs.add(WorkspaceTab(left.tabs[i].kind, item));
+      if (left.active == i + 1) _activeTab = _tabs.length;
+    }
+  }
+
   void _openTab(WorkspaceTabKind kind, Object item) {
     setState(() {
       var tab = _tabs.firstWhereOrNull((t) => t.matches(kind, item));

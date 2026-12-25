@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' show join;
+import 'package:pathplanner/pages/path_editor_page.dart';
 import 'package:pathplanner/pages/project/assistant_host.dart';
 import 'package:pathplanner/pages/project/assistant_panel.dart';
 import 'package:pathplanner/pages/project/project_page.dart';
@@ -158,6 +159,62 @@ void main() {
         }),
         throwsArgumentError);
     FieldNotes.shown.value = null;
+  });
+
+  testWidgets('an answer never moves the app to another page', (tester) async {
+    prefs.setString(PrefsKeys.claudeApiKey, 'key');
+    final pages = PageController();
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: PageView(
+          controller: pages,
+          physics: const NeverScrollableScrollPhysics(),
+          children: [
+            ProjectPage(
+              prefs: prefs,
+              fieldImage: FieldImage.defaultField,
+              pathplannerDirectory: fs.directory(deploy),
+              choreoDirectory: fs.directory(join(deploy, 'choreo')),
+              fs: fs,
+              undoStack: ChangeStack(),
+              shortcuts: false,
+            ),
+            const Text('Other page'),
+          ],
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('assistant-toggle')));
+    await tester.pumpAndSettle();
+    await host()
+        .tools
+        .run('open_item', {'kind': 'path', 'name': 'Example Path'});
+    await tester.pump(const Duration(seconds: 1));
+
+    await host().tools.run('show_answer', {
+      'cards': [
+        for (int i = 0; i < 4; i++)
+          {'kind': 'info', 'title': 'Card $i', 'path': 'Example Path'}
+      ]
+    });
+    await tester.pump();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(pages.page, 0);
+    // Starts at the first card
+    expect(
+        tester.getTopLeft(find.text('Card 0')).dy, inInclusiveRange(40, 200));
+
+    // Going to another page and back keeps the path open
+    pages.jumpToPage(1);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(ProjectPage), findsNothing);
+    pages.jumpToPage(0);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.byType(PathEditorPage), findsOneWidget);
   });
 
   testWidgets('Ctrl+D opens the assistant', (tester) async {

@@ -18,10 +18,31 @@ void main() {
   });
 
   test('knows silence from sound', () {
-    final wav = Uint8List(44 + 32000);
-    expect(VoiceInput.isSilent(wav), isTrue);
-    ByteData.sublistView(wav).setInt16(20000, -4000, Endian.little);
-    expect(VoiceInput.isSilent(wav), isFalse);
+    final sound = Uint8List(32000);
+    expect(VoiceInput.isSilent(sound), isTrue);
+    ByteData.sublistView(sound).setInt16(20000, -4000, Endian.little);
+    expect(VoiceInput.isSilent(sound), isFalse);
     expect(VoiceInput.isSilent(Uint8List(50)), isTrue);
+  });
+
+  test('cuts long speech at a quiet moment', () {
+    // Loud, except for half a second that starts at 2 seconds
+    final sound = Uint8List(4 * 32000);
+    final samples = ByteData.sublistView(sound);
+    for (int i = 0; i < sound.length; i += 2) {
+      if (i < 64000 || i >= 80000) samples.setInt16(i, 5000, Endian.little);
+    }
+    final cut = VoiceInput.quietestMoment(sound, 0, sound.length);
+    expect(cut, inInclusiveRange(64000, 80000));
+    expect(cut.isEven, isTrue);
+  });
+
+  test('writes a sound file with the right header', () {
+    final wav = VoiceInput.toWav(Uint8List.fromList([1, 2, 3, 4]));
+    final data = ByteData.sublistView(wav);
+    expect(String.fromCharCodes(wav.sublist(0, 4)), 'RIFF');
+    expect(data.getUint32(24, Endian.little), 16000);
+    expect(data.getUint32(40, Endian.little), 4);
+    expect(wav.sublist(44), [1, 2, 3, 4]);
   });
 }

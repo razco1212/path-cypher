@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/widgets.dart';
 import 'package:pathplanner/services/ai/ai_session.dart';
 import 'package:pathplanner/services/ai/ai_tools.dart';
+import 'package:pathplanner/services/voice_input.dart';
 
 /// Keeps the assistant of one project alive while the user looks at other pages,
 /// so an answer or a simulation is not lost by switching the page.
@@ -25,8 +26,9 @@ class AssistantHost extends ChangeNotifier {
     current?._close();
     final host = AssistantHost._(owner);
     setUp(host);
-    // Don't leave the simulator running when the app closes
+    // Don't leave the simulator or the microphone running when the app closes
     _exitListener ??= AppLifecycleListener(onExitRequested: () async {
+      VoiceInput.instance.cancel();
       await _current?.tools.sim.stop();
       return AppExitResponse.exit;
     });

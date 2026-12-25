@@ -127,9 +127,10 @@ class AssistantPanelState extends State<AssistantPanel> {
     _scrollDown(always: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final context = GlobalObjectKey(answer).currentContext;
-        if (context != null && context.mounted) {
-          Scrollable.ensureVisible(context);
+        final card = GlobalObjectKey(answer).currentContext?.findRenderObject();
+        // Only the chat: Scrollable.ensureVisible would also scroll the pages of the app
+        if (card != null && _scroll.hasClients) {
+          _scroll.position.ensureVisible(card);
         }
       });
       WidgetsBinding.instance.scheduleFrame();
@@ -143,8 +144,22 @@ class AssistantPanelState extends State<AssistantPanel> {
     return null;
   }
 
+  /// What was in the question box before the user started to talk
+  String _beforeVoice = '';
+
   void _onVoiceChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (_voice.state == VoiceState.listening && _voice.liveText.isNotEmpty) {
+      _showSpoken(_voice.liveText);
+    }
+    setState(() {});
+  }
+
+  void _showSpoken(String text) {
+    final all = _beforeVoice.isEmpty ? text : '$_beforeVoice $text';
+    if (_input.text == all) return;
+    _input.value = TextEditingValue(
+        text: all, selection: TextSelection.collapsed(offset: all.length));
   }
 
   /// Listens to the user, or writes down what was said if it already is listening
@@ -154,19 +169,19 @@ class AssistantPanelState extends State<AssistantPanel> {
     try {
       switch (_voice.state) {
         case VoiceState.idle:
-          if (!await VoiceInput.isInstalled()) {
-            if (await _askForDownload()) await _voice.install();
+          final size = await VoiceInput.downloadSize();
+          if (size > 0) {
+            if (await _askForDownload(size)) await _voice.install();
             // Don't start to listen by surprise after a long download
             return;
           }
-          _voice.start(onLimit: startVoice);
+          if (!mounted) return;
+          _beforeVoice = _input.text.trimRight();
+          _voice.start(names: widget.voiceNames(), onLimit: startVoice);
         case VoiceState.listening:
           final text = await _voice.finish(names: widget.voiceNames());
           if (!mounted) return;
-          final before = _input.text.trimRight();
-          _input.text = before.isEmpty ? text : '$before $text';
-          _input.selection =
-              TextSelection.collapsed(offset: _input.text.length);
+          _showSpoken(text);
           _inputFocus.requestFocus();
         case VoiceState.downloading || VoiceState.writing:
           break;
@@ -178,13 +193,13 @@ class AssistantPanelState extends State<AssistantPanel> {
     }
   }
 
-  Future<bool> _askForDownload() async =>
+  Future<bool> _askForDownload(int megabytes) async =>
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('Talk to the assistant'),
-          content: const Text(
-              'This needs one download of ${VoiceInput.downloadSize} (Whisper, a free '
+          content: Text(
+              'This needs one download of $megabytes MB (for Whisper, a free '
               'speech program). After that it works in English, costs nothing, and '
               'your voice never leaves this computer.'),
           actions: [
@@ -215,6 +230,11 @@ class AssistantPanelState extends State<AssistantPanel> {
   }
 
   void _send([String? text]) {
+    // Enter while talking means "I'm done". The text can be checked before it is sent.
+    if (text == null && _voice.state != VoiceState.idle) {
+      if (_voice.state == VoiceState.listening) startVoice();
+      return;
+    }
     final message = text ?? _input.text;
     if (_session.busy || message.trim().isEmpty) return;
     if (text == null) _input.clear();
@@ -564,13 +584,20 @@ class AssistantPanelState extends State<AssistantPanel> {
             minLines: 1,
             maxLines: 5,
             textInputAction: TextInputAction.send,
+            // Not final yet while it is grey
+            readOnly: listening || _voice.state == VoiceState.writing,
+            style: listening || _voice.state == VoiceState.writing
+                ? TextStyle(color: cs.onSurfaceVariant)
+                : null,
             onSubmitted: (_) => _send(),
             decoration: InputDecoration(
               hintText: switch (_voice.state) {
                 VoiceState.idle => 'Ask anything...',
                 VoiceState.downloading =>
                   'Downloading speech... ${(_voice.progress * 100).round()}%',
-                VoiceState.listening => 'Listening... Ctrl+D when done',
+                VoiceState.listening => _voice.hearsSomething
+                    ? 'Listening... Ctrl+D when done'
+                    : 'I can\'t hear you. Is the microphone on?',
                 VoiceState.writing => 'Writing it down...',
               },
               border: const OutlineInputBorder(),
