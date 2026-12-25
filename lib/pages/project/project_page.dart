@@ -27,7 +27,9 @@ import 'package:pathplanner/path/event_marker.dart';
 import 'package:pathplanner/path/path_constraints.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
 import 'package:pathplanner/path/waypoint.dart';
+import 'package:pathplanner/services/ai/ai_answer.dart';
 import 'package:pathplanner/services/ai/ai_session.dart';
+import 'package:pathplanner/services/ai/ai_spending.dart';
 import 'package:pathplanner/services/ai/ai_tools.dart';
 import 'package:pathplanner/services/ai/project_tools.dart';
 import 'package:pathplanner/services/ai/robot_code.dart';
@@ -125,6 +127,7 @@ class _ProjectPageState extends State<ProjectPage> {
   late final AssistantHost _assistant =
       AssistantHost.of(widget.pathplannerDirectory.path, _setUpAssistant);
   final GlobalKey _workspaceKey = GlobalKey();
+  final GlobalKey<AssistantPanelState> _panelKey = GlobalKey();
   Pose2d? _livePose, _liveTarget;
   List<num>? _liveSpeeds;
   final List<StreamSubscription<dynamic>> _liveSubs = [];
@@ -769,7 +772,7 @@ class _ProjectPageState extends State<ProjectPage> {
     return true;
   }
 
-  /// Ctrl+W closes the current tab, Ctrl+Tab / Ctrl+Shift+Tab switch between tabs
+  /// Ctrl+D talks to the assistant, Ctrl+W closes the current tab, Ctrl+Tab / Ctrl+Shift+Tab switch between tabs
   bool _onTabKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent || !mounted) return false;
     if (!(ModalRoute.of(this.context)?.isCurrent ?? true)) return false;
@@ -781,6 +784,11 @@ class _ProjectPageState extends State<ProjectPage> {
 
     if (event.physicalKey == PhysicalKeyboardKey.keyB) {
       _setExplorerVisible(!_explorerVisible);
+      return true;
+    }
+
+    if (event.physicalKey == PhysicalKeyboardKey.keyD) {
+      _startVoice();
       return true;
     }
 
@@ -885,6 +893,7 @@ class _ProjectPageState extends State<ProjectPage> {
 
   void _setUpAssistant(AssistantHost host) {
     final fs = widget.fs;
+    final prefs = widget.prefs;
     final root =
         RobotCode.rootOf(widget.pathplannerDirectory.path, widget.fs.path);
     Future<bool> confirm(String title, String details) async =>
@@ -940,6 +949,7 @@ class _ProjectPageState extends State<ProjectPage> {
         openItem: (kind, name) => _page()._openForAssistant(kind, name),
         screenPicture: () => _page()._takeWorkspacePicture(),
         runs: () => _page().widget.telemetry?.recorder.runs ?? [],
+        showAnswer: (cards) => host.session.showCards(cards),
       ),
     );
 
@@ -948,8 +958,10 @@ class _ProjectPageState extends State<ProjectPage> {
       tools: aiToolDefinitions,
       systemPrompt: aiSystemPrompt,
       runTool: tools.run,
+      finalTools: const {'show_answer'},
       describeTool: AiTools.describe,
       onStop: tools.sim.cancelRun,
+      onCost: (dollars) => AiSpending.add(prefs, dollars),
       contextNote: () {
         final page = _shownPage;
         if (page == null) return '';
@@ -1009,6 +1021,24 @@ class _ProjectPageState extends State<ProjectPage> {
         old.undoStack.clearHistory();
       }
     });
+  }
+
+  /// Opens the path of [card] and marks its points on the big field
+  void _showCardOnField(AiCard card) {
+    final path = card.path;
+    if (path != null) {
+      final item = _findItem(WorkspaceTabKind.path, path);
+      if (item == null) return;
+      _openTab(WorkspaceTabKind.path, item);
+    }
+    FieldNotes.shown.value = FieldNotes(card.notes, path);
+  }
+
+  /// Opens the assistant if needed, and listens to the user
+  void _startVoice() {
+    if (!_assistant.visible) setState(() => _assistant.visible = true);
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _panelKey.currentState?.startVoice());
   }
 
   void _openForAssistant(String kind, String name) {
@@ -1285,12 +1315,27 @@ class _ProjectPageState extends State<ProjectPage> {
                   Border(left: BorderSide(color: colorScheme.outlineVariant)),
             ),
             child: AssistantPanel(
+              key: _panelKey,
               session: _assistant.session,
               prefs: widget.prefs,
               onClose: () => setState(() => _assistant.visible = false),
               onLogAdded: _assistant.tools.addedLogs.add,
               undoLabel: _assistant.undoLabel,
               onUndo: _undoAssistantChange,
+              fieldImage: widget.fieldImage,
+              robotSize: RobotConfig.fromPrefs(widget.prefs).bumperSize,
+              pathPoints: (name) => [
+                for (final p in _paths)
+                  if (p.name == name)
+                    for (final point in p.pathPoints) point.position
+              ],
+              onShowCard: _showCardOnField,
+              // Names that are used the most come first
+              voiceNames: () => [
+                for (final a in _autos) a.name,
+                for (final p in _paths) p.name,
+                ...ProjectPage.events,
+              ],
             ),
           ),
       ],

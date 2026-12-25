@@ -70,10 +70,12 @@ Map<String, dynamic> call(String id, String name, Map<String, dynamic> input) =>
 void main() {
   late List<Map<String, dynamic>> requests;
   late List<String> ran;
+  double paid = 0;
 
   setUp(() {
     requests = [];
     ran = [];
+    paid = 0;
   });
 
   AiSession session(http.Response Function(int request) answer,
@@ -91,8 +93,15 @@ void main() {
               'required': ['where'],
             },
           },
+          {
+            'name': 'show',
+            'description': 'd',
+            'input_schema': {'type': 'object', 'properties': {}},
+          },
         ],
         systemPrompt: 's',
+        finalTools: const {'show'},
+        onCost: (dollars) => paid += dollars,
         retryDelay: Duration.zero,
         runTool: (name, input) async {
           ran.add('${input['where']}');
@@ -131,6 +140,39 @@ void main() {
     // 2 x (1M input at 4 dollars + 0.1M output at 20 dollars)
     expect(s.cost, closeTo(12, 0.001));
     expect(s.busy, isFalse);
+  });
+
+  test('the default model is Sonnet', () {
+    expect(aiModelById(null).id, 'claude-sonnet-5-6');
+  });
+
+  test('showing the answer ends it without another request', () async {
+    final s = session((n) => n == 1
+        ? stream('tool_use', [call('a', 'show', {})])
+        : stream('end_turn', [
+            {'type': 'text', 'text': 'ok'}
+          ]));
+    await ask(s, 'hi');
+    expect(requests.length, 1);
+    expect(s.busy, isFalse);
+    expect(paid, greaterThan(0));
+    expect(paid, s.cost);
+
+    // The result still has to be in the history of the next question
+    await ask(s, 'more');
+    expect(requests.last['messages'][2]['content'][0]['tool_use_id'], 'a');
+  });
+
+  test('an answer that could not be shown goes back to the model', () async {
+    final s = session(
+        (n) => n == 1
+            ? stream('tool_use', [call('a', 'show', {})])
+            : stream('end_turn', [
+                {'type': 'text', 'text': 'ok'}
+              ]),
+        tool: (_) => throw ArgumentError('too long'));
+    await ask(s, 'hi');
+    expect(requests.length, 2);
   });
 
   test('never runs a tool with bad input', () async {

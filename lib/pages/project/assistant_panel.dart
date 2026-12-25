@@ -1,7 +1,13 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:pathplanner/pages/project/assistant_card.dart';
+import 'package:pathplanner/services/ai/ai_answer.dart';
 import 'package:pathplanner/services/ai/ai_session.dart';
+import 'package:pathplanner/services/ai/ai_spending.dart';
+import 'package:pathplanner/services/voice_input.dart';
 import 'package:pathplanner/util/prefs.dart';
+import 'package:pathplanner/util/wpimath/geometry.dart';
+import 'package:pathplanner/widgets/field_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -34,6 +40,14 @@ class AssistantPanel extends StatefulWidget {
   final String? undoLabel;
   final VoidCallback onUndo;
 
+  final FieldImage fieldImage;
+  final Size robotSize;
+  final List<Translation2d> Function(String path) pathPoints;
+  final void Function(AiCard card) onShowCard;
+
+  /// Names that the speech recognition should know
+  final List<String> Function() voiceNames;
+
   const AssistantPanel({
     super.key,
     required this.session,
@@ -41,19 +55,30 @@ class AssistantPanel extends StatefulWidget {
     required this.onClose,
     required this.onLogAdded,
     required this.onUndo,
+    required this.fieldImage,
+    required this.robotSize,
+    required this.pathPoints,
+    required this.onShowCard,
+    required this.voiceNames,
     this.undoLabel,
   });
 
   @override
-  State<AssistantPanel> createState() => _AssistantPanelState();
+  State<AssistantPanel> createState() => AssistantPanelState();
 }
 
-class _AssistantPanelState extends State<AssistantPanel> {
+class AssistantPanelState extends State<AssistantPanel> {
   final _input = TextEditingController();
   final _keyInput = TextEditingController();
+  final _inputFocus = FocusNode();
   final _scroll = ScrollController();
 
+  /// Long texts and lists of steps that the user opened
+  final Set<AiChatEntry> _expanded = {};
+  AiChatEntry? _lastAnswer;
+
   AiSession get _session => widget.session;
+  VoiceInput get _voice => VoiceInput.instance;
 
   String get _apiKey =>
       widget.prefs.getString(PrefsKeys.claudeApiKey)?.trim() ?? '';
@@ -64,13 +89,18 @@ class _AssistantPanelState extends State<AssistantPanel> {
   void initState() {
     super.initState();
     _session.addListener(_onChanged);
+    _voice.addListener(_onVoiceChanged);
+    _lastAnswer = _newestAnswer;
     _scrollDown(always: true);
   }
 
   @override
   void dispose() {
     _session.removeListener(_onChanged);
+    _voice.removeListener(_onVoiceChanged);
+    _voice.cancel();
     _input.dispose();
+    _inputFocus.dispose();
     _keyInput.dispose();
     _scroll.dispose();
     super.dispose();
@@ -79,8 +109,97 @@ class _AssistantPanelState extends State<AssistantPanel> {
   void _onChanged() {
     if (!mounted) return;
     setState(() {});
-    _scrollDown();
+
+    final answer = _newestAnswer;
+    if (answer == null || identical(answer, _lastAnswer)) {
+      _scrollDown();
+      return;
+    }
+    _lastAnswer = answer;
+    // Mark it right away if that path is on the screen
+    for (final card in answer.cards) {
+      if (card.notes.isNotEmpty) {
+        FieldNotes.shown.value = FieldNotes(card.notes, card.path);
+        break;
+      }
+    }
+    // Start reading at the first card, not at the last one
+    _scrollDown(always: true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final context = GlobalObjectKey(answer).currentContext;
+        if (context != null && context.mounted) {
+          Scrollable.ensureVisible(context);
+        }
+      });
+      WidgetsBinding.instance.scheduleFrame();
+    });
   }
+
+  AiChatEntry? get _newestAnswer {
+    for (final entry in _session.entries.reversed) {
+      if (entry.kind == AiEntryKind.answer) return entry;
+    }
+    return null;
+  }
+
+  void _onVoiceChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Listens to the user, or writes down what was said if it already is listening
+  Future<void> startVoice() async {
+    if (_apiKey.isEmpty || !VoiceInput.available) return;
+    _inputFocus.requestFocus();
+    try {
+      switch (_voice.state) {
+        case VoiceState.idle:
+          if (!await VoiceInput.isInstalled()) {
+            if (await _askForDownload()) await _voice.install();
+            // Don't start to listen by surprise after a long download
+            return;
+          }
+          _voice.start(onLimit: startVoice);
+        case VoiceState.listening:
+          final text = await _voice.finish(names: widget.voiceNames());
+          if (!mounted) return;
+          final before = _input.text.trimRight();
+          _input.text = before.isEmpty ? text : '$before $text';
+          _input.selection =
+              TextSelection.collapsed(offset: _input.text.length);
+          _inputFocus.requestFocus();
+        case VoiceState.downloading || VoiceState.writing:
+          break;
+      }
+    } on StateError catch (ex) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(ex.message)));
+    }
+  }
+
+  Future<bool> _askForDownload() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Talk to the assistant'),
+          content: const Text(
+              'This needs one download of ${VoiceInput.downloadSize} (Whisper, a free '
+              'speech program). After that it works in English, costs nothing, and '
+              'your voice never leaves this computer.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('No'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Download'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
 
   /// Follow the answer, unless the user scrolled up to read something
   void _scrollDown({bool always = false}) {
@@ -99,6 +218,7 @@ class _AssistantPanelState extends State<AssistantPanel> {
     final message = text ?? _input.text;
     if (_session.busy || message.trim().isEmpty) return;
     if (text == null) _input.clear();
+    FieldNotes.shown.value = null;
     _session.send(message, apiKey: _apiKey, model: _model.id);
     _scrollDown(always: true);
   }
@@ -146,7 +266,8 @@ class _AssistantPanelState extends State<AssistantPanel> {
                 ),
                 if (_session.cost > 0)
                   Tooltip(
-                    message: 'Estimated price of this chat',
+                    message: 'Estimated price of this chat.\nThis month: '
+                        '~${AiSpending.format(AiSpending.inMonth(widget.prefs, DateTime.now()))}',
                     child: Text(
                       _session.cost < 0.01
                           ? '< \$0.01'
@@ -157,7 +278,12 @@ class _AssistantPanelState extends State<AssistantPanel> {
                 if (_apiKey.isNotEmpty) ...[
                   IconButton(
                     tooltip: 'New chat',
-                    onPressed: _session.busy ? null : _session.clear,
+                    onPressed: _session.busy
+                        ? null
+                        : () {
+                            FieldNotes.shown.value = null;
+                            _session.clear();
+                          },
                     icon: const Icon(Icons.add_comment_outlined, size: 18),
                   ),
                   PopupMenuButton<String>(
@@ -236,27 +362,92 @@ class _AssistantPanelState extends State<AssistantPanel> {
     );
   }
 
+  /// What the assistant looked at: the newest step while it works, then one line
+  Widget _buildSteps(List<AiChatEntry> steps, bool working) {
+    if (steps.length == 1 || working) return _buildStep(steps.last);
+
+    final cs = Theme.of(context).colorScheme;
+    final open = _expanded.contains(steps.first);
+    return Column(
+      children: [
+        InkWell(
+          onTap: () => setState(() => open
+              ? _expanded.remove(steps.first)
+              : _expanded.add(steps.first)),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 8, left: 4),
+            child: Row(
+              children: [
+                Icon(Icons.bolt_rounded, size: 14, color: cs.primary),
+                const SizedBox(width: 6),
+                Text('${steps.length} steps',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: cs.onSurfaceVariant)),
+                Icon(
+                    open
+                        ? Icons.expand_less_rounded
+                        : Icons.expand_more_rounded,
+                    size: 16,
+                    color: cs.onSurfaceVariant),
+              ],
+            ),
+          ),
+        ),
+        if (open) ...steps.map(_buildStep),
+      ],
+    );
+  }
+
+  Widget _buildStep(AiChatEntry entry) {
+    final cs = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8, left: 4),
+      child: Row(
+        children: [
+          Icon(Icons.bolt_rounded, size: 14, color: cs.primary),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(entry.text,
+                style: Theme.of(context)
+                    .textTheme
+                    .bodySmall
+                    ?.copyWith(color: cs.onSurfaceVariant)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildEntry(AiChatEntry entry) {
     final cs = Theme.of(context).colorScheme;
 
-    if (entry.kind == AiEntryKind.activity) {
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 8, left: 4),
-        child: Row(
-          children: [
-            Icon(Icons.bolt_rounded, size: 14, color: cs.primary),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(entry.text,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
-                      ?.copyWith(color: cs.onSurfaceVariant)),
+    if (entry.kind == AiEntryKind.answer) {
+      return Column(
+        key: GlobalObjectKey(entry),
+        children: [
+          for (final card in entry.cards)
+            AssistantCard(
+              card: card,
+              fieldImage: widget.fieldImage,
+              robotSize: widget.robotSize,
+              path:
+                  card.path == null ? const [] : widget.pathPoints(card.path!),
+              onShow: () => widget.onShowCard(card),
+              onFix: _session.busy || card.fix == null
+                  ? null
+                  : () => _send(card.fix),
             ),
-          ],
-        ),
+        ],
       );
     }
+
+    // Long texts are hard to read, so show the start and let the user ask for the rest
+    final long = entry.kind == AiEntryKind.assistant && entry.text.length > 400;
+    final cut = long && !_expanded.contains(entry);
+    final text =
+        cut ? '${entry.text.substring(0, 300).trimRight()}...' : entry.text;
 
     final fromUser = entry.kind == AiEntryKind.user;
     return Align(
@@ -272,21 +463,46 @@ class _AssistantPanelState extends State<AssistantPanel> {
                   ? cs.primary.withValues(alpha: 0.16)
                   : cs.surfaceContainerHigh,
         ),
-        child: SelectableText(
-          entry.text,
-          textDirection: RegExp(r'[\u0590-\u05FF]').hasMatch(entry.text)
-              ? TextDirection.rtl
-              : TextDirection.ltr,
-          style: entry.kind == AiEntryKind.error
-              ? TextStyle(color: cs.onErrorContainer)
-              : null,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SelectableText(
+              text,
+              textDirection: RegExp(r'[\u0590-\u05FF]').hasMatch(entry.text)
+                  ? TextDirection.rtl
+                  : TextDirection.ltr,
+              style: entry.kind == AiEntryKind.error
+                  ? TextStyle(color: cs.onErrorContainer)
+                  : null,
+            ),
+            if (long)
+              TextButton(
+                onPressed: () => setState(
+                    () => cut ? _expanded.add(entry) : _expanded.remove(entry)),
+                child: Text(cut ? 'Show more' : 'Show less'),
+              ),
+          ],
         ),
       ),
     );
   }
 
   Widget _buildChat() {
+    final cs = Theme.of(context).colorScheme;
+    final listening = _voice.state == VoiceState.listening;
     final entries = _session.entries;
+    // Steps that follow each other are shown as one
+    final groups = <List<AiChatEntry>>[];
+    for (final entry in entries) {
+      if (entry.kind == AiEntryKind.activity &&
+          groups.isNotEmpty &&
+          groups.last.first.kind == AiEntryKind.activity) {
+        groups.last.add(entry);
+      } else {
+        groups.add([entry]);
+      }
+    }
 
     return Column(
       children: [
@@ -313,11 +529,20 @@ class _AssistantPanelState extends State<AssistantPanel> {
               : ListView.builder(
                   controller: _scroll,
                   padding: const EdgeInsets.all(12),
-                  itemCount: entries.length,
-                  itemBuilder: (context, i) => _buildEntry(entries[i]),
+                  // Enough to scroll back to the start of an answer
+                  cacheExtent: 2500,
+                  itemCount: groups.length,
+                  itemBuilder: (context, i) => groups[i].first.kind ==
+                          AiEntryKind.activity
+                      ? _buildSteps(
+                          groups[i], _session.busy && i == groups.length - 1)
+                      : _buildEntry(groups[i].first),
                 ),
         ),
-        if (_session.busy) const LinearProgressIndicator(minHeight: 2),
+        if (_session.busy || _voice.state == VoiceState.writing)
+          const LinearProgressIndicator(minHeight: 2),
+        if (_voice.state == VoiceState.downloading)
+          LinearProgressIndicator(minHeight: 2, value: _voice.progress),
         if (widget.undoLabel != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
@@ -335,29 +560,49 @@ class _AssistantPanelState extends State<AssistantPanel> {
           padding: const EdgeInsets.all(8),
           child: TextField(
             controller: _input,
+            focusNode: _inputFocus,
             minLines: 1,
             maxLines: 5,
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => _send(),
             decoration: InputDecoration(
-              hintText: 'Ask anything...',
+              hintText: switch (_voice.state) {
+                VoiceState.idle => 'Ask anything...',
+                VoiceState.downloading =>
+                  'Downloading speech... ${(_voice.progress * 100).round()}%',
+                VoiceState.listening => 'Listening... Ctrl+D when done',
+                VoiceState.writing => 'Writing it down...',
+              },
               border: const OutlineInputBorder(),
               prefixIcon: IconButton(
                 tooltip: 'Add a robot log',
                 onPressed: _addLog,
                 icon: const Icon(Icons.attach_file_rounded),
               ),
-              suffixIcon: _session.busy
-                  ? IconButton(
-                      tooltip: 'Stop',
-                      onPressed: _session.stop,
-                      icon: const Icon(Icons.stop_circle_outlined),
-                    )
-                  : IconButton(
-                      tooltip: 'Send',
-                      onPressed: _send,
-                      icon: const Icon(Icons.send_rounded),
+              suffixIcon: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (VoiceInput.available)
+                    IconButton(
+                      tooltip: listening ? 'Done (Ctrl+D)' : 'Talk (Ctrl+D)',
+                      onPressed: startVoice,
+                      color: listening ? cs.error : null,
+                      icon: Icon(
+                          listening ? Icons.stop_rounded : Icons.mic_rounded),
                     ),
+                  _session.busy
+                      ? IconButton(
+                          tooltip: 'Stop',
+                          onPressed: _session.stop,
+                          icon: const Icon(Icons.stop_circle_outlined),
+                        )
+                      : IconButton(
+                          tooltip: 'Send',
+                          onPressed: _send,
+                          icon: const Icon(Icons.send_rounded),
+                        ),
+                ],
+              ),
             ),
           ),
         ),

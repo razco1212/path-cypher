@@ -22,6 +22,7 @@ import 'package:pathplanner/widgets/editor/preview_seekbar.dart';
 import 'package:pathplanner/widgets/editor/runtime_display.dart';
 import 'package:pathplanner/widgets/editor/tree_widgets/path_tree.dart';
 import 'package:pathplanner/widgets/editor/tree_widgets/waypoints_tree.dart';
+import 'package:pathplanner/widgets/field_notes_view.dart';
 import 'package:pathplanner/widgets/field_image.dart';
 import 'package:pathplanner/util/path_painter_util.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -498,6 +499,14 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                           prefs: widget.prefs,
                           optimizedPath: _optimizedPath,
                         ),
+                      ),
+                    ),
+                    Positioned.fill(
+                      child: FieldNotesLayer(
+                        fieldImage: widget.fieldImage,
+                        robotSize:
+                            RobotConfig.fromPrefs(widget.prefs).bumperSize,
+                        paths: [widget.path.name],
                       ),
                     ),
                   ],

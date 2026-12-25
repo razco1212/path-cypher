@@ -61,6 +61,7 @@ class PrefsKeys {
   static const String matchRuns = 'matchRuns';
   static const String claudeApiKey = 'claudeApiKey';
   static const String aiModel = 'aiModel';
+  static const String aiSpending = 'aiSpending';
 }
 
 class Defaults {

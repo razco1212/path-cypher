@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_colorpicker/flutter_colorpicker.dart';
 import 'package:path/path.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:pathplanner/services/ai/ai_spending.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/widgets/dialogs/edit_field_dialog.dart';
 import 'package:pathplanner/widgets/dialogs/import_field_dialog.dart';
@@ -110,6 +111,8 @@ class _AppSettingsState extends State<AppSettings> {
               ],
             ),
           ),
+          _buildAiSpending(context),
+          const SizedBox(height: 14),
           const Text('Default Constraints:'),
           const SizedBox(height: 8),
           Row(
@@ -322,6 +325,48 @@ class _AppSettingsState extends State<AppSettings> {
               ),
             ],
           ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAiSpending(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final now = DateTime.now();
+    final thisMonth = AiSpending.inMonth(widget.prefs, now);
+    final lastMonth =
+        AiSpending.inMonth(widget.prefs, DateTime(now.year, now.month - 1));
+
+    return Container(
+      key: const ValueKey('ai-spending'),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.auto_awesome_rounded, color: colorScheme.primary),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('AI cost this month',
+                    style: TextStyle(fontWeight: FontWeight.w600)),
+                Text(
+                  'Estimate for this computer. Last month: ${AiSpending.format(lastMonth)}',
+                  style: TextStyle(
+                      fontSize: 12, color: colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+          Text('~${AiSpending.format(thisMonth)}',
+              style: TextStyle(
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  color: colorScheme.primary)),
         ],
       ),
     );

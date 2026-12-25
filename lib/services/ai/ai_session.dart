@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:pathplanner/services/ai/ai_answer.dart';
 import 'package:pathplanner/services/log.dart';
 
 /// A Claude model the user can pick, with its price in dollars per million tokens
@@ -14,23 +15,27 @@ class AiModel {
   const AiModel(this.label, this.id, this.input, this.cachedInput, this.output);
 }
 
+/// The first one is the default
 const List<AiModel> aiModels = [
-  AiModel('Opus 5.6 (best)', 'claude-opus-5-6', 4, 0.2, 20),
-  AiModel('Sonnet 5.6 (cheaper)', 'claude-sonnet-5-6', 2, 0.1, 10),
+  AiModel('Sonnet 5.6 (default)', 'claude-sonnet-5-6', 2, 0.1, 10),
+  AiModel('Opus 5.6 (smartest, costs double)', 'claude-opus-5-6', 4, 0.2, 20),
   AiModel('Haiku 5.5 (cheapest)', 'claude-haiku-5-5', 0.1, 0.01, 0.5),
 ];
 
 AiModel aiModelById(String? id) =>
     aiModels.firstWhere((m) => m.id == id, orElse: () => aiModels.first);
 
-enum AiEntryKind { user, assistant, activity, error }
+enum AiEntryKind { user, assistant, activity, error, answer }
 
 /// A line shown in the chat
 class AiChatEntry {
   String text;
   final AiEntryKind kind;
 
-  AiChatEntry(this.text, this.kind);
+  /// For [AiEntryKind.answer]
+  final List<AiCard> cards;
+
+  AiChatEntry(this.text, this.kind, {this.cards = const []});
 }
 
 /// Runs one tool. Returns text, or a list of content blocks (for pictures).
@@ -58,17 +63,23 @@ class _Reply {
 /// There is no official Dart SDK, so this talks to the HTTP API directly.
 class AiSession extends ChangeNotifier {
   static const int maxRounds = 40;
-  static const int maxToolText = 40000;
+  static const int maxToolText = 20000;
 
   final List<Map<String, dynamic>> tools;
   final String systemPrompt;
   final AiToolRunner runTool;
+
+  /// Tools that finish the answer, so nothing more is asked (and paid) after them
+  final Set<String> finalTools;
 
   /// Short text shown while a tool runs
   final String Function(String name, Map<String, dynamic> input) describeTool;
 
   /// What the user is looking at, sent along with each question
   final String Function()? contextNote;
+
+  /// Called with the price of each request, in dollars
+  final void Function(double dollars)? onCost;
 
   /// Called when the user stops an answer, to end long running tools
   final VoidCallback? onStop;
@@ -93,9 +104,11 @@ class AiSession extends ChangeNotifier {
     required this.tools,
     required this.systemPrompt,
     required this.runTool,
+    this.finalTools = const {},
     this.describeTool = _defaultDescription,
     this.contextNote,
     this.onStop,
+    this.onCost,
     this.clientFactory = http.Client.new,
     this.retryDelay = const Duration(seconds: 3),
   });
@@ -110,6 +123,11 @@ class AiSession extends ChangeNotifier {
     entries.clear();
     _messages.clear();
     cost = 0;
+    notifyListeners();
+  }
+
+  void showCards(List<AiCard> cards) {
+    entries.add(AiChatEntry('', AiEntryKind.answer, cards: cards));
     notifyListeners();
   }
 
@@ -180,7 +198,10 @@ class AiSession extends ChangeNotifier {
               'This chat got too long. Start a new chat and ask again.');
       }
 
-      _messages.add({'role': 'assistant', 'content': _toEcho(reply.content)});
+      // The API rejects empty messages
+      if (reply.content.isNotEmpty) {
+        _messages.add({'role': 'assistant', 'content': _toEcho(reply.content)});
+      }
       if (reply.stopReason != 'tool_use') return;
 
       final results = <Map<String, dynamic>>[];
@@ -192,6 +213,14 @@ class AiSession extends ChangeNotifier {
       // Always answer every tool call, or the next request would be rejected
       _messages.add({'role': 'user', 'content': results});
       if (stopped) throw const _AiException('Stopped.');
+
+      final calls =
+          _toEcho(reply.content).where((b) => b['type'] == 'tool_use');
+      if (calls.isNotEmpty &&
+          calls.every((b) => finalTools.contains(b['name'])) &&
+          !results.any((r) => r['is_error'] == true)) {
+        return;
+      }
     }
     throw const _AiException(
         'I stopped after many steps so this does not get expensive. Write "continue" to go on.');
@@ -362,64 +391,67 @@ class AiSession extends ChangeNotifier {
         .transform(utf8.decoder)
         .transform(const LineSplitter());
 
-    await for (final line in lines) {
-      if (!line.startsWith('data:')) continue;
-      final event = jsonDecode(line.substring(5)) as Map<String, dynamic>;
-      final int index = event['index'] ?? 0;
+    try {
+      await for (final line in lines) {
+        if (!line.startsWith('data:')) continue;
+        final event = jsonDecode(line.substring(5)) as Map<String, dynamic>;
+        final int index = event['index'] ?? 0;
 
-      switch (event['type']) {
-        case 'message_start':
-          usage.addAll(event['message']?['usage'] ?? const {});
-        case 'content_block_start':
-          blocks[index] = Map<String, dynamic>.from(event['content_block']);
-          shown = null;
-        case 'content_block_delta':
-          final delta = event['delta'] as Map<String, dynamic>;
-          final block = blocks[index]!;
-          switch (delta['type']) {
-            case 'text_delta':
-              block['text'] = '${block['text'] ?? ''}${delta['text']}';
-              if (shown == null) {
-                shown = AiChatEntry('', AiEntryKind.assistant);
-                entries.add(shown);
-              }
-              shown.text = block['text'];
-              notifyListeners();
-            case 'thinking_delta':
-              block['thinking'] =
-                  '${block['thinking'] ?? ''}${delta['thinking']}';
-            case 'signature_delta':
-              block['signature'] =
-                  '${block['signature'] ?? ''}${delta['signature']}';
-            case 'input_json_delta':
-              (partialInputs[index] ??= StringBuffer())
-                  .write(delta['partial_json']);
-          }
-        case 'content_block_stop':
-          final block = blocks[index];
-          if (block != null && block['type'] == 'tool_use') {
-            final raw = partialInputs[index]?.toString() ?? '';
-            try {
-              block['input'] = raw.trim().isEmpty
-                  ? <String, dynamic>{}
-                  : jsonDecode(raw) as Map<String, dynamic>;
-            } catch (_) {
-              block['input'] = <String, dynamic>{};
-              badInputs[block['id']] = raw;
+        switch (event['type']) {
+          case 'message_start':
+            usage.addAll(event['message']?['usage'] ?? const {});
+          case 'content_block_start':
+            blocks[index] = Map<String, dynamic>.from(event['content_block']);
+            shown = null;
+          case 'content_block_delta':
+            final delta = event['delta'] as Map<String, dynamic>;
+            final block = blocks[index]!;
+            switch (delta['type']) {
+              case 'text_delta':
+                block['text'] = '${block['text'] ?? ''}${delta['text']}';
+                if (shown == null) {
+                  shown = AiChatEntry('', AiEntryKind.assistant);
+                  entries.add(shown);
+                }
+                shown.text = block['text'];
+                notifyListeners();
+              case 'thinking_delta':
+                block['thinking'] =
+                    '${block['thinking'] ?? ''}${delta['thinking']}';
+              case 'signature_delta':
+                block['signature'] =
+                    '${block['signature'] ?? ''}${delta['signature']}';
+              case 'input_json_delta':
+                (partialInputs[index] ??= StringBuffer())
+                    .write(delta['partial_json']);
             }
-          }
-        case 'message_delta':
-          stopReason = event['delta']?['stop_reason'] ?? stopReason;
-          usage.addAll(event['usage'] ?? const {});
-        case 'message_stop':
-          finished = true;
-        case 'error':
-          throw _AiException(
-              'Claude stopped with an error: ${event['error']?['message'] ?? 'unknown'}');
+          case 'content_block_stop':
+            final block = blocks[index];
+            if (block != null && block['type'] == 'tool_use') {
+              final raw = partialInputs[index]?.toString() ?? '';
+              try {
+                block['input'] = raw.trim().isEmpty
+                    ? <String, dynamic>{}
+                    : jsonDecode(raw) as Map<String, dynamic>;
+              } catch (_) {
+                block['input'] = <String, dynamic>{};
+                badInputs[block['id']] = raw;
+              }
+            }
+          case 'message_delta':
+            stopReason = event['delta']?['stop_reason'] ?? stopReason;
+            usage.addAll(event['usage'] ?? const {});
+          case 'message_stop':
+            finished = true;
+          case 'error':
+            throw _AiException(
+                'Claude stopped with an error: ${event['error']?['message'] ?? 'unknown'}');
+        }
       }
+    } finally {
+      // A stopped answer has to be paid too
+      _addCost(usage, model);
     }
-
-    _addCost(usage, model);
     if (!finished) {
       throw const _AiException(
           'The connection was cut in the middle of the answer. Try again.');
@@ -436,11 +468,18 @@ class AiSession extends ChangeNotifier {
 
   void _addCost(Map<String, dynamic> usage, AiModel model) {
     num count(String key) => usage[key] is num ? usage[key] : 0;
-    cost += (count('input_tokens') * model.input +
+    double price = (count('input_tokens') * model.input +
             count('cache_creation_input_tokens') * model.input * 1.25 +
             count('cache_read_input_tokens') * model.cachedInput +
             count('output_tokens') * model.output) /
         1e6;
+    // Haiku costs more for long chats
+    final prompt = count('input_tokens') +
+        count('cache_creation_input_tokens') +
+        count('cache_read_input_tokens');
+    if (model.id.contains('haiku') && prompt > 100000) price *= 5;
+    cost += price;
+    onCost?.call(price);
   }
 
   static String _errorText(int status, String body) {

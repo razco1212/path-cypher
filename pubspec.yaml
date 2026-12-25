@@ -58,6 +58,9 @@ dependencies:
   isolate_manager: ^5.4.0
   widgets_to_image: ^1.0.0
   image: ^4.3.0
+  archive: ^4.0.7
+  crypto: ^3.0.6
+  ffi: ^2.1.4
 
 dev_dependencies:
   flutter_test:

@@ -13,6 +13,7 @@ import 'package:pathplanner/widgets/dialogs/trajectory_render_dialog.dart';
 import 'package:pathplanner/widgets/editor/path_painter.dart';
 import 'package:pathplanner/widgets/editor/preview_seekbar.dart';
 import 'package:pathplanner/widgets/editor/tree_widgets/auto_tree.dart';
+import 'package:pathplanner/widgets/field_notes_view.dart';
 import 'package:pathplanner/widgets/field_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:undo/undo.dart';
@@ -135,6 +136,13 @@ class _SplitAutoEditorState extends State<SplitAutoEditor>
                             simulatedPath: _simTraj,
                             animation: _previewController.view,
                             prefs: widget.prefs)),
+                  ),
+                  Positioned.fill(
+                    child: FieldNotesLayer(
+                      fieldImage: widget.fieldImage,
+                      robotSize: RobotConfig.fromPrefs(widget.prefs).bumperSize,
+                      paths: [for (final p in widget.autoPaths) p.name],
+                    ),
                   ),
                 ],
               ),

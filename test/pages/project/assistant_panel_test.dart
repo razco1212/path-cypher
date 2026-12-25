@@ -2,11 +2,13 @@ import 'dart:io';
 
 import 'package:file/memory.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' show join;
 import 'package:pathplanner/pages/project/assistant_host.dart';
 import 'package:pathplanner/pages/project/assistant_panel.dart';
 import 'package:pathplanner/pages/project/project_page.dart';
+import 'package:pathplanner/services/ai/ai_answer.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/widgets/field_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -97,6 +99,74 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(file.readAsStringSync(), contains('"maxVelocity": 3.0'));
     expect(find.textContaining('Undo change to'), findsNothing);
+  });
+
+  testWidgets('an answer is shown as cards that point at the field',
+      (tester) async {
+    prefs.setString(PrefsKeys.claudeApiKey, 'key');
+    await open(tester);
+    await tester.tap(find.byKey(const ValueKey('assistant-toggle')));
+    await tester.pumpAndSettle();
+
+    await host().tools.run('show_answer', {
+      'cards': [
+        {
+          'kind': 'problem',
+          'title': 'Robot hits the wall',
+          'path': 'Example Path',
+          'points': [
+            {'x': 2, 'y': 7.8, 'to_x': 2, 'to_y': 7, 'robot_angle': 0}
+          ],
+          'fix': 'Move it',
+        },
+        {
+          'kind': 'warning',
+          'title': 'Too long',
+          'chart_type': 'timeline',
+          'chart_limit': 20,
+          'chart': [
+            {'label': 'Drive', 'value': 16.5},
+            {'label': 'Shoot', 'value': 10}
+          ],
+        },
+      ]
+    });
+    await tester.pumpAndSettle();
+    expect(find.text('Robot hits the wall'), findsOneWidget);
+    expect(find.text('Total 26.5 s  ·  limit 20 s'), findsOneWidget);
+    expect(find.text('Fix it'), findsOneWidget);
+
+    FieldNotes.shown.value = null;
+    await tester.ensureVisible(find.text('Show on field'));
+    await tester.tap(find.text('Show on field'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(FieldNotes.shown.value!.path, 'Example Path');
+    expect(FieldNotes.shown.value!.notes.single.moves, isTrue);
+
+    await expectLater(
+        host().tools.run('show_answer', {
+          'cards': [
+            {'kind': 'info', 'title': 'x', 'path': 'Nope'}
+          ]
+        }),
+        throwsArgumentError);
+    await expectLater(
+        host().tools.run('show_answer', {
+          'cards': [
+            {'kind': 'info', 'title': 'x' * 100}
+          ]
+        }),
+        throwsArgumentError);
+    FieldNotes.shown.value = null;
+  });
+
+  testWidgets('Ctrl+D opens the assistant', (tester) async {
+    await open(tester);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyD);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(find.byType(AssistantPanel), findsOneWidget);
   });
 
   testWidgets('the chat is still there after leaving the page', (tester) async {
