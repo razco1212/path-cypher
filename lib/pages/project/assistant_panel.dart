@@ -1,6 +1,7 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:pathplanner/pages/project/assistant_card.dart';
+import 'package:pathplanner/robot_features/feature.dart';
 import 'package:pathplanner/services/ai/ai_answer.dart';
 import 'package:pathplanner/services/ai/ai_session.dart';
 import 'package:pathplanner/services/ai/ai_spending.dart';
@@ -42,6 +43,7 @@ class AssistantPanel extends StatefulWidget {
 
   final FieldImage fieldImage;
   final Size robotSize;
+  final List<Feature> robotFeatures;
   final List<Translation2d> Function(String path) pathPoints;
   final void Function(AiCard card) onShowCard;
 
@@ -57,6 +59,7 @@ class AssistantPanel extends StatefulWidget {
     required this.onUndo,
     required this.fieldImage,
     required this.robotSize,
+    required this.robotFeatures,
     required this.pathPoints,
     required this.onShowCard,
     required this.voiceNames,
@@ -452,6 +455,7 @@ class AssistantPanelState extends State<AssistantPanel> {
               card: card,
               fieldImage: widget.fieldImage,
               robotSize: widget.robotSize,
+              robotFeatures: widget.robotFeatures,
               path:
                   card.path == null ? const [] : widget.pathPoints(card.path!),
               onShow: () => widget.onShowCard(card),

@@ -78,7 +78,7 @@ class PathPainterUtil {
     double pixelsPerMeter =
         PathPainterUtil.metersToPixels(1.0, scale, fieldImage);
     for (Feature f in features) {
-      f.draw(canvas, pixelsPerMeter, color);
+      f.draw(canvas, pixelsPerMeter, f.color ?? color);
     }
 
     canvas.restore();

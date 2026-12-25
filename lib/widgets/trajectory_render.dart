@@ -1,11 +1,9 @@
-import 'dart:convert';
-
 import 'package:flutter/material.dart';
 import 'package:pathplanner/robot_features/feature.dart';
+import 'package:pathplanner/robot_features/outside_part.dart';
 import 'package:pathplanner/trajectory/config.dart';
 import 'package:pathplanner/trajectory/trajectory.dart';
 import 'package:pathplanner/util/path_painter_util.dart';
-import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/widgets/field_image.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -72,14 +70,7 @@ class TrajectoryPainter extends CustomPainter {
   }) {
     robotConfig = RobotConfig.fromPrefs(prefs);
 
-    for (String featureJson in prefs.getStringList(PrefsKeys.robotFeatures) ??
-        Defaults.robotFeatures) {
-      try {
-        robotFeatures.add(Feature.fromJson(jsonDecode(featureJson))!);
-      } catch (_) {
-        // Ignore and skip loading this feature
-      }
-    }
+    robotFeatures.addAll(OutsidePart.loadFeatures(prefs));
   }
 
   @override

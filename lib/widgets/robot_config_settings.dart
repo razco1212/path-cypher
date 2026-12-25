@@ -1,10 +1,10 @@
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:pathplanner/robot_features/circle_feature.dart';
 import 'package:pathplanner/robot_features/feature.dart';
 import 'package:pathplanner/robot_features/line_feature.dart';
+import 'package:pathplanner/robot_features/outside_part.dart';
 import 'package:pathplanner/robot_features/rounded_rect_feature.dart';
 import 'package:pathplanner/trajectory/dc_motor.dart';
 import 'package:pathplanner/util/path_painter_util.dart';
@@ -98,15 +98,7 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
           widget.prefs.getDouble(PrefsKeys.brModuleY) ?? Defaults.brModuleY),
     ];
 
-    for (String featureJson
-        in widget.prefs.getStringList(PrefsKeys.robotFeatures) ??
-            Defaults.robotFeatures) {
-      try {
-        _features.add(Feature.fromJson(jsonDecode(featureJson))!);
-      } catch (_) {
-        // Ignore and skip loading this feature
-      }
-    }
+    _features.addAll(OutsidePart.loadFeatures(widget.prefs));
 
     _optimalCurrentLimit = _calculateOptimalCurrentLimit();
     _maxAccel = _calculateMaxAccel();
@@ -273,9 +265,7 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                               if (value != null) {
                                 widget.prefs.setDouble(
                                     PrefsKeys.robotWidth, value.toDouble());
-                                setState(() {
-                                  _bumperWidth = value;
-                                });
+                                _changeBumper(() => _bumperWidth = value);
                               }
                               widget.onSettingsChanged();
                             },
@@ -293,9 +283,7 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                               if (value != null) {
                                 widget.prefs.setDouble(
                                     PrefsKeys.robotLength, value.toDouble());
-                                setState(() {
-                                  _bumperLength = value;
-                                });
+                                _changeBumper(() => _bumperLength = value);
                               }
                               widget.onSettingsChanged();
                             },
@@ -316,9 +304,7 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                               if (value != null) {
                                 widget.prefs.setDouble(
                                     PrefsKeys.bumperOffsetX, value.toDouble());
-                                setState(() {
-                                  _bumperOffsetX = value;
-                                });
+                                _changeBumper(() => _bumperOffsetX = value);
                               }
                               widget.onSettingsChanged();
                             },
@@ -335,9 +321,7 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                               if (value != null) {
                                 widget.prefs.setDouble(
                                     PrefsKeys.bumperOffsetY, value.toDouble());
-                                setState(() {
-                                  _bumperOffsetY = value;
-                                });
+                                _changeBumper(() => _bumperOffsetY = value);
                               }
                               widget.onSettingsChanged();
                             },
@@ -789,6 +773,23 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                         ],
                       ),
                     ],
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text('Parts outside the bumper:'),
+                        ),
+                        TextButton.icon(
+                          onPressed: _addPart,
+                          icon: const Icon(Icons.add_rounded, size: 18),
+                          label: const Text('Add part'),
+                        ),
+                      ],
+                    ),
+                    for (int i = 0; i < _features.length; i++)
+                      if (OutsidePart.of(_features[i], _bumper)
+                          case final part?)
+                        _buildPartCard(i, part, colorScheme),
                     const SizedBox(height: 8),
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -837,7 +838,8 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
                     ),
                     const SizedBox(height: 4),
                     for (int i = 0; i < _features.length; i++)
-                      _buildFeatureWidget(i, colorScheme),
+                      if (OutsidePart.of(_features[i], _bumper) == null)
+                        _buildFeatureWidget(i, colorScheme),
                   ],
                 ),
               ),
@@ -1426,10 +1428,179 @@ class _RobotConfigSettingsState extends State<RobotConfigSettings> {
     );
   }
 
-  void _saveFeatures() {
-    widget.prefs.setStringList(PrefsKeys.robotFeatures, [
-      for (Feature f in _features) jsonEncode(f.toJson()),
-    ]);
+  void _saveFeatures() => OutsidePart.saveFeatures(widget.prefs, _features);
+
+  Bumper get _bumper => (
+        width: _bumperWidth,
+        length: _bumperLength,
+        offsetX: _bumperOffsetX,
+        offsetY: _bumperOffsetY,
+      );
+
+  /// Changes the size or place of the bumper, and keeps the parts attached to it
+  void _changeBumper(VoidCallback change) {
+    final parts = {
+      for (final f in _features)
+        if (OutsidePart.of(f, _bumper) case final part?) f: part
+    };
+    setState(() {
+      change();
+      for (final e in parts.entries) {
+        e.value.applyTo(e.key as RoundedRectFeature, _bumper);
+      }
+    });
+    if (parts.isNotEmpty) _saveFeatures();
+  }
+
+  /// Colors are saved by name, so two features can't have the same one
+  String _freeName(String wanted, [Feature? self]) {
+    final taken = {
+      for (final f in _features)
+        if (!identical(f, self)) f.name
+    };
+    String name = wanted;
+    for (int i = 2; taken.contains(name); i++) {
+      name = '$wanted $i';
+    }
+    return name;
+  }
+
+  // The newest part starts open, so its size can be set right away
+  Feature? _newPart;
+
+  void _addPart() {
+    final feature = RoundedRectFeature(
+        name: _freeName('Part'), borderRadius: 0.02, filled: true)
+      ..color = OutsidePart.defaultColor;
+    const OutsidePart().applyTo(feature, _bumper);
+    setState(() {
+      _features.add(feature);
+      _newPart = feature;
+    });
+    _saveFeatures();
+    widget.onSettingsChanged();
+  }
+
+  Widget _buildPartCard(int idx, OutsidePart part, ColorScheme colorScheme) {
+    final f = _features[idx] as RoundedRectFeature;
+
+    void save(VoidCallback change) {
+      setState(change);
+      _saveFeatures();
+      widget.onSettingsChanged();
+    }
+
+    Widget number(String label, double value, String tooltip,
+            OutsidePart Function(double) change,
+            {num? minValue}) =>
+        Expanded(
+          child: NumberTextField(
+            initialValue: value,
+            label: label,
+            tooltip: tooltip,
+            minValue: minValue,
+            onSubmitted: (value) {
+              if (value != null) {
+                save(() => change(value.toDouble()).applyTo(f, _bumper));
+              }
+            },
+          ),
+        );
+
+    final sideways =
+        part.side == RobotSide.front || part.side == RobotSide.back;
+
+    return TreeCardNode(
+      key: ObjectKey(f),
+      initiallyExpanded: identical(f, _newPart),
+      leading: Icon(Icons.square_rounded, size: 16, color: f.color),
+      title: Row(
+        children: [
+          RenamableTitle(
+            title: f.name,
+            onRename: (value) {
+              if (value.isNotEmpty) {
+                save(() => f.name = _freeName(value, f));
+              }
+            },
+          ),
+          Expanded(child: Container()),
+        ],
+      ),
+      trailing: Tooltip(
+        message: 'Delete Part',
+        waitDuration: const Duration(seconds: 1),
+        child: IconButton(
+          icon: const Icon(Icons.delete_forever),
+          color: colorScheme.error,
+          onPressed: () => save(() => _features.removeAt(idx)),
+        ),
+      ),
+      children: [
+        SegmentedButton<RobotSide>(
+          showSelectedIcon: false,
+          segments: const [
+            ButtonSegment(value: RobotSide.front, label: Text('Front')),
+            ButtonSegment(value: RobotSide.back, label: Text('Back')),
+            ButtonSegment(value: RobotSide.left, label: Text('Left')),
+            ButtonSegment(value: RobotSide.right, label: Text('Right')),
+          ],
+          selected: {part.side},
+          onSelectionChanged: (value) => save(() =>
+              part.copyWith(side: value.single, shift: 0).applyTo(f, _bumper)),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            number(
+                'Sticks Out (M)',
+                part.out,
+                'How far it goes past the bumper.',
+                (v) => part.copyWith(out: v),
+                minValue: 0.01),
+            const SizedBox(width: 8),
+            number(
+                'Part Width (M)',
+                part.width,
+                'How wide it is along the bumper.',
+                (v) => part.copyWith(width: v),
+                minValue: 0.01),
+            const SizedBox(width: 8),
+            number(
+                sideways ? 'Move Left (M)' : 'Move Forward (M)',
+                part.shift,
+                'Distance from the middle of this side. Negative goes the other way.',
+                (v) => part.copyWith(shift: v)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            const Text('Color:'),
+            const SizedBox(width: 8),
+            for (final color in OutsidePart.colors)
+              Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: InkWell(
+                  key: ValueKey('part-color-${color.toARGB32()}'),
+                  customBorder: const CircleBorder(),
+                  onTap: () => save(() => f.color = color),
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration:
+                        BoxDecoration(shape: BoxShape.circle, color: color),
+                    child: f.color?.toARGB32() == color.toARGB32()
+                        ? const Icon(Icons.check_rounded,
+                            size: 18, color: Colors.black)
+                        : null,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
   }
 
   num _calculateOptimalCurrentLimit() {
@@ -1528,8 +1699,16 @@ class _RobotPainter extends CustomPainter {
       ..style = PaintingStyle.fill
       ..color = colorScheme.secondary;
 
-    double pixelsPerMeter =
-        min((size.width - 64) / bumperWidth, (size.height - 64) / bumperLength);
+    // Leave room for the parts that stick out
+    double halfWidth = bumperWidth / 2, halfLength = bumperLength / 2;
+    for (final f in features.whereType<RoundedRectFeature>()) {
+      halfWidth =
+          max(halfWidth, (f.center.y - bumperOffsetY).abs() + f.size.width / 2);
+      halfLength = max(
+          halfLength, (f.center.x - bumperOffsetX).abs() + f.size.height / 2);
+    }
+    double pixelsPerMeter = min((size.width - 64) / (halfWidth * 2),
+        (size.height - 64) / (halfLength * 2));
 
     Offset center = Offset(size.width / 2.0, size.height / 2.0);
     Offset bumperOffsetPixels =
@@ -1543,7 +1722,8 @@ class _RobotPainter extends CustomPainter {
     canvas.drawCircle(Offset.zero, 1.5, paint);
 
     for (final feature in features) {
-      feature.draw(canvas, pixelsPerMeter, colorScheme.primary);
+      feature.draw(
+          canvas, pixelsPerMeter, feature.color ?? colorScheme.primary);
     }
 
     PathPainterUtil.paintRobotOutlinePixels(

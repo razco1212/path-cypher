@@ -8,6 +8,9 @@ abstract class Feature {
   String name;
   final String type;
 
+  /// Instead of the color of the robot. Not part of the project file.
+  Color? color;
+
   Feature({required this.name, required this.type});
 
   /// Draw the feature on the canvas with the given pixels per meter ratio

@@ -1,5 +1,4 @@
 import 'dart:collection';
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:fl_chart/fl_chart.dart';
@@ -7,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:pathplanner/robot_features/feature.dart';
+import 'package:pathplanner/robot_features/outside_part.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
 import 'package:pathplanner/util/path_painter_util.dart';
 import 'package:pathplanner/util/prefs.dart';
@@ -66,15 +66,7 @@ class _TelemetryPageState extends State<TelemetryPage> {
     _useSim = widget.prefs.getBool(PrefsKeys.telemetryUseSim) ??
         Defaults.telemetryUseSim;
 
-    for (String featureJson
-        in widget.prefs.getStringList(PrefsKeys.robotFeatures) ??
-            Defaults.robotFeatures) {
-      try {
-        _robotFeatures.add(Feature.fromJson(jsonDecode(featureJson))!);
-      } catch (_) {
-        // Ignore and skip loading this feature
-      }
-    }
+    _robotFeatures.addAll(OutsidePart.loadFeatures(widget.prefs));
 
     widget.telemetry.connectionStatusStream().listen((connected) {
       if (mounted) {

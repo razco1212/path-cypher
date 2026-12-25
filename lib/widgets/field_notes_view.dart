@@ -1,6 +1,8 @@
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:pathplanner/robot_features/feature.dart';
 import 'package:pathplanner/services/ai/ai_answer.dart';
 import 'package:pathplanner/util/path_painter_util.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
@@ -13,6 +15,7 @@ const Color _goodColor = Color(0xFF3DDC84);
 class FieldNotesLayer extends StatelessWidget {
   final FieldImage fieldImage;
   final Size robotSize;
+  final List<Feature> robotFeatures;
 
   /// Names of the paths on this field
   final Iterable<String> paths;
@@ -21,6 +24,7 @@ class FieldNotesLayer extends StatelessWidget {
     super.key,
     required this.fieldImage,
     required this.robotSize,
+    this.robotFeatures = const [],
     required this.paths,
   });
 
@@ -36,7 +40,8 @@ class FieldNotesLayer extends StatelessWidget {
           }
           return CustomPaint(
             size: Size.infinite,
-            painter: _NotesPainter(shown.notes, fieldImage, robotSize, 12),
+            painter: _NotesPainter(
+                shown.notes, fieldImage, robotSize, robotFeatures, 12),
           );
         },
       ),
@@ -48,6 +53,7 @@ class FieldNotesLayer extends StatelessWidget {
 class FieldNotesPicture extends StatelessWidget {
   final FieldImage fieldImage;
   final Size robotSize;
+  final List<Feature> robotFeatures;
   final List<FieldNote> notes;
   final List<Translation2d> path;
   final double height;
@@ -56,6 +62,7 @@ class FieldNotesPicture extends StatelessWidget {
     super.key,
     required this.fieldImage,
     required this.robotSize,
+    this.robotFeatures = const [],
     required this.notes,
     required this.path,
     this.height = 150,
@@ -121,7 +128,8 @@ class FieldNotesPicture extends StatelessWidget {
                     fieldImage.getWidget(),
                     Positioned.fill(
                       child: CustomPaint(
-                        painter: _NotesPainter(notes, fieldImage, robotSize, 9,
+                        painter: _NotesPainter(
+                            notes, fieldImage, robotSize, robotFeatures, 9,
                             path: path,
                             pathColor: color,
                             visible: Rect.fromLTWH(
@@ -146,6 +154,7 @@ class _NotesPainter extends CustomPainter {
   final List<FieldNote> notes;
   final FieldImage fieldImage;
   final Size robotSize;
+  final List<Feature> robotFeatures;
   final double pinRadius;
   final List<Translation2d> path;
   final Color pathColor;
@@ -153,8 +162,8 @@ class _NotesPainter extends CustomPainter {
   /// Labels are kept inside this area
   final Rect? visible;
 
-  const _NotesPainter(
-      this.notes, this.fieldImage, this.robotSize, this.pinRadius,
+  const _NotesPainter(this.notes, this.fieldImage, this.robotSize,
+      this.robotFeatures, this.pinRadius,
       {this.path = const [], this.pathColor = Colors.amber, this.visible});
 
   @override
@@ -219,6 +228,9 @@ class _NotesPainter extends CustomPainter {
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(-degrees * pi / 180);
+    for (final f in robotFeatures) {
+      f.draw(canvas, pixels, (f.color ?? color).withValues(alpha: 0.6));
+    }
     canvas.drawRect(box, Paint()..color = color.withValues(alpha: 0.25));
     canvas.drawRect(
         box,
@@ -291,5 +303,6 @@ class _NotesPainter extends CustomPainter {
       old.path != path ||
       old.visible != visible ||
       old.robotSize != robotSize ||
+      !listEquals(old.robotFeatures, robotFeatures) ||
       old.fieldImage != fieldImage;
 }

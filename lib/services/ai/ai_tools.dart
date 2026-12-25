@@ -14,11 +14,13 @@ You are the assistant inside Cypher Planner, a PathPlanner desktop app used by a
 Coordinates are in meters on the field, with the origin at the bottom left corner of the field image, x to the right (towards the red alliance) and y up. Angles are degrees, counter clockwise, 0 pointing to +x. Paths are drawn from the blue alliance side.
 
 How to work:
+- Parts of the robot that stick out of the bumper (partsOutsideBumper) count too when you check whether the robot hits a wall.
 - The user may dictate by voice. If a name doesn't exist, use the one that sounds like it.
 - Look before you answer: list the project and read the paths, autos, logs or code in question instead of guessing. Base what you say on numbers you read, and say which ones.
 - You don't know where obstacles and game pieces are. look_at_screen shows you the field picture with the open path. When you place points, tell the team to check them on the field.
 - Every change to a path, an auto or code is shown to the user, who accepts or refuses it. So just make the change, without asking in the chat first. If they refuse, don't try the same change again.
 - When asked what to change, name the few changes that matter most, with the reason for each. Separate what the data shows from what you suspect.
+- When asked to cancel or remove what you added, delete exactly the paths and autos you created in this chat, and change back what you edited.
 - After changing code, build it.
 - run_auto_in_simulation runs on this computer only. You cannot enable, deploy to or move the real robot, so never say that you did. Many robot programs don't simulate their drive; if the robot didn't move, the simulation still shows whether the auto starts, which commands run and errors, but not how well it follows the path.
 - Suggest higher speeds and accelerations only within the robot's settings, and tell the team to try them on the real robot carefully, with someone ready to disable it.
@@ -150,6 +152,26 @@ final List<Map<String, dynamic>> aiToolDefinitions = [
       {'name': _text('New, unused name'), 'steps': _steps}, ['name', 'steps']),
   _tool('edit_auto', 'Replaces all steps of an existing auto.',
       {'name': _text('Auto to change'), 'steps': _steps}, ['name', 'steps']),
+  _tool(
+      'delete_items',
+      'Deletes paths and autos. The user is asked once for the whole list, so put everything in one call. Delete only what the user asked for.',
+      {
+        'items': {
+          'type': 'array',
+          'description': 'What to delete',
+          'items': {
+            'type': 'object',
+            'properties': {
+              'kind': _text('What it is', ['path', 'auto']),
+              'name': _text('Its name'),
+            },
+            'required': ['kind', 'name'],
+          },
+        },
+      },
+      [
+        'items'
+      ]),
   _tool('open_item', 'Opens a path or auto on the user\'s screen.', {
     'kind': _text('What to open', ['path', 'auto']),
     'name': _text('Its name'),
@@ -345,6 +367,7 @@ class AiTools {
       'read_robot_settings' => 'Reading the robot settings',
       'create_path' || 'create_auto' => 'Creating $item',
       'edit_path' || 'edit_auto' || 'edit_code' => 'Changing $item',
+      'delete_items' => 'Deleting',
       'open_item' => 'Opening $item',
       'show_answer' => 'Drawing the answer',
       'look_at_screen' => 'Looking at the screen',

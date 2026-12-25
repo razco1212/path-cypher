@@ -102,6 +102,47 @@ void main() {
     expect(find.textContaining('Undo change to'), findsNothing);
   });
 
+  testWidgets('deleting asks first, removes the file and can be undone',
+      (tester) async {
+    prefs.setString(PrefsKeys.claudeApiKey, 'key');
+    await open(tester);
+    await tester.tap(find.byKey(const ValueKey('assistant-toggle')));
+    await tester.pumpAndSettle();
+    final tools = host().tools;
+    final file = fs.file(join(deploy, 'paths', 'Mine.path'));
+
+    Future<Object> answerYes(Future<Object> change) async {
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.tap(find.widgetWithText(FilledButton, 'Yes'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      return change;
+    }
+
+    await answerYes(tools.run('create_path', {
+      'name': 'Mine',
+      'waypoints': [
+        {'x': 2, 'y': 2},
+        {'x': 4, 'y': 2}
+      ]
+    }));
+    expect(file.existsSync(), isTrue);
+    expect(find.byType(PathEditorPage), findsOneWidget);
+
+    await answerYes(tools.run('delete_items', {
+      'items': [
+        {'kind': 'path', 'name': 'Mine'}
+      ]
+    }));
+    expect(file.existsSync(), isFalse);
+    expect(find.byType(PathEditorPage), findsNothing);
+
+    await tester.tap(find.textContaining('Undo change to'));
+    await tester.pump(const Duration(seconds: 1));
+    expect(file.existsSync(), isTrue);
+  });
+
   testWidgets('an answer is shown as cards that point at the field',
       (tester) async {
     prefs.setString(PrefsKeys.claudeApiKey, 'key');

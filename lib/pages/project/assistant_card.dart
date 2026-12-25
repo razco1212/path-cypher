@@ -1,6 +1,7 @@
 import 'dart:math';
 
 import 'package:flutter/material.dart';
+import 'package:pathplanner/robot_features/feature.dart';
 import 'package:pathplanner/services/ai/ai_answer.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/widgets/field_image.dart';
@@ -18,6 +19,7 @@ class AssistantCard extends StatelessWidget {
   final AiCard card;
   final FieldImage fieldImage;
   final Size robotSize;
+  final List<Feature> robotFeatures;
   final List<Translation2d> path;
   final VoidCallback onShow;
   final VoidCallback? onFix;
@@ -27,6 +29,7 @@ class AssistantCard extends StatelessWidget {
     required this.card,
     required this.fieldImage,
     required this.robotSize,
+    this.robotFeatures = const [],
     required this.path,
     required this.onShow,
     this.onFix,
@@ -73,6 +76,7 @@ class AssistantCard extends StatelessWidget {
               child: FieldNotesPicture(
                 fieldImage: fieldImage,
                 robotSize: robotSize,
+                robotFeatures: robotFeatures,
                 notes: card.notes,
                 path: path,
               ),

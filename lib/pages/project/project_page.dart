@@ -27,6 +27,7 @@ import 'package:pathplanner/path/event_marker.dart';
 import 'package:pathplanner/path/path_constraints.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
 import 'package:pathplanner/path/waypoint.dart';
+import 'package:pathplanner/robot_features/outside_part.dart';
 import 'package:pathplanner/services/ai/ai_answer.dart';
 import 'package:pathplanner/services/ai/ai_session.dart';
 import 'package:pathplanner/services/ai/ai_spending.dart';
@@ -957,6 +958,8 @@ class _ProjectPageState extends State<ProjectPage> {
         addAuto: (auto) => _page()._addAssistantAuto(auto),
         savePath: (path) => _page()._saveAssistantPath(path),
         saveAuto: (auto) => _page()._saveAssistantAuto(auto),
+        deleteItems: (paths, autos) =>
+            _page()._deleteForAssistant(paths, autos),
         confirm: confirm,
         onChanged: host.addUndo,
         lockedReason: (kind, name) {
@@ -1022,6 +1025,33 @@ class _ProjectPageState extends State<ProjectPage> {
       _sortAutos(_autoSortValue);
     });
     _openTab(WorkspaceTabKind.auto, auto);
+  }
+
+  void _deleteForAssistant(
+      List<PathPlannerPath> paths, List<PathPlannerAuto> autos) {
+    final failed = <String>[];
+    for (final auto in autos) {
+      auto.delete();
+      if (fs.file(join(auto.autoDir, '${auto.name}.auto')).existsSync()) {
+        failed.add(auto.name);
+      } else {
+        _autos.remove(auto);
+      }
+    }
+    for (final path in paths) {
+      path.deletePath();
+      if (fs.file(join(path.pathDir, '${path.name}.path')).existsSync()) {
+        failed.add(path.name);
+      } else {
+        _paths.remove(path);
+      }
+    }
+    // Also closes their tabs
+    setState(_retargetTabs);
+    if (failed.isNotEmpty) {
+      throw StateError(
+          'Could not delete ${failed.join(', ')}. The rest was deleted.');
+    }
   }
 
   void _saveAssistantPath(PathPlannerPath path) {
@@ -1152,6 +1182,7 @@ class _ProjectPageState extends State<ProjectPage> {
         'type': config.holonomic ? 'swerve' : 'tank',
         'bumperWidthMeters': config.bumperSize.width,
         'bumperLengthMeters': config.bumperSize.height,
+        'partsOutsideBumper': OutsidePart.describe(widget.prefs),
         'massKg': config.massKG,
         'moiKgM2': config.moi,
         'wheelRadiusMeters': module.wheelRadiusMeters,
@@ -1358,6 +1389,7 @@ class _ProjectPageState extends State<ProjectPage> {
               onUndo: _undoAssistantChange,
               fieldImage: widget.fieldImage,
               robotSize: RobotConfig.fromPrefs(widget.prefs).bumperSize,
+              robotFeatures: OutsidePart.loadFeatures(widget.prefs),
               pathPoints: (name) => [
                 for (final p in _paths)
                   if (p.name == name)

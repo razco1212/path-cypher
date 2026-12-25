@@ -5,6 +5,7 @@ import 'package:pathplanner/auto/pathplanner_auto.dart';
 import 'package:pathplanner/path/choreo_path.dart';
 import 'package:pathplanner/services/log.dart';
 import 'package:pathplanner/trajectory/auto_simulator.dart';
+import 'package:pathplanner/robot_features/outside_part.dart';
 import 'package:pathplanner/trajectory/config.dart';
 import 'package:pathplanner/trajectory/trajectory.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
@@ -141,6 +142,7 @@ class _SplitAutoEditorState extends State<SplitAutoEditor>
                     child: FieldNotesLayer(
                       fieldImage: widget.fieldImage,
                       robotSize: RobotConfig.fromPrefs(widget.prefs).bumperSize,
+                      robotFeatures: OutsidePart.loadFeatures(widget.prefs),
                       paths: [for (final p in widget.autoPaths) p.name],
                     ),
                   ),

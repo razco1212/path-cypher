@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pathplanner/robot_features/outside_part.dart';
 import 'package:pathplanner/robot_features/circle_feature.dart';
 import 'package:pathplanner/robot_features/line_feature.dart';
 import 'package:pathplanner/robot_features/rounded_rect_feature.dart';
@@ -624,6 +625,60 @@ void main() {
   });
 
   group('robot features', () {
+    testWidgets('part outside the bumper', (widgetTester) async {
+      await widgetTester.binding.setSurfaceSize(const Size(1280, 1500));
+      await widgetTester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: RobotConfigSettings(
+            onSettingsChanged: () => settingsChanged = true,
+            prefs: prefs,
+          ),
+        ),
+      ));
+      OutsidePart part() {
+        final feature = OutsidePart.loadFeatures(prefs).single;
+        return OutsidePart.of(feature, OutsidePart.bumperFromPrefs(prefs))!;
+      }
+
+      Future<void> type(String label, String value) async {
+        final field = find.widgetWithText(NumberTextField, label);
+        await widgetTester.enterText(field, value);
+        await widgetTester.testTextInput.receiveAction(TextInputAction.done);
+        await widgetTester.pumpAndSettle();
+      }
+
+      await widgetTester.tap(find.text('Add part'));
+      await widgetTester.pumpAndSettle();
+      expect(settingsChanged, isTrue);
+      expect(part().side, RobotSide.front);
+
+      await widgetTester.tap(find.text('Left'));
+      await widgetTester.pumpAndSettle();
+      await type('Sticks Out (M)', '0.3');
+      await type('Part Width (M)', '0.6');
+      await type('Move Forward (M)', '0.1');
+      expect(part().side, RobotSide.left);
+      expect(part().out, closeTo(0.3, 1e-9));
+      expect(part().width, closeTo(0.6, 1e-9));
+      expect(part().shift, closeTo(0.1, 1e-9));
+
+      // It stays on the bumper when that changes
+      await type('Bumper Width (M)', '1.1');
+      expect(part().side, RobotSide.left);
+      expect(part().out, closeTo(0.3, 1e-9));
+
+      final color = OutsidePart.colors[2];
+      await widgetTester
+          .tap(find.byKey(ValueKey('part-color-${color.toARGB32()}')));
+      await widgetTester.pumpAndSettle();
+      expect(OutsidePart.loadFeatures(prefs).single.color!.toARGB32(),
+          color.toARGB32());
+
+      await widgetTester.tap(find.byTooltip('Delete Part'));
+      await widgetTester.pumpAndSettle();
+      expect(OutsidePart.loadFeatures(prefs), isEmpty);
+    });
+
     testWidgets('add/delete rounded rect feature', (widgetTester) async {
       await widgetTester.binding.setSurfaceSize(const Size(1280, 1200));
 

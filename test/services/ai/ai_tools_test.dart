@@ -42,6 +42,10 @@ void main() {
             return approve;
           },
           onChanged: (_, u) => undo.add(u),
+          deleteItems: (p, a) {
+            p.forEach(paths.remove);
+            a.forEach(autos.remove);
+          },
           lockedReason: (_, __) => locked,
         );
 
@@ -82,6 +86,45 @@ void main() {
       approve = false;
       await tools().run('create_path', {'name': 'C', 'waypoints': points(5)});
       expect(paths.length, 1);
+    });
+
+    test('deletes only when approved, and can undo it', () async {
+      await tools().run('create_path', {'name': 'A', 'waypoints': points(5)});
+      await tools().run('create_auto', {
+        'name': 'Auto',
+        'steps': [
+          {'type': 'path', 'name': 'A'},
+        ],
+      });
+      const path = {'kind': 'path', 'name': 'A'};
+      const auto = {'kind': 'auto', 'name': 'Auto'};
+
+      // The auto still needs its path
+      await expectLater(
+          tools().run('delete_items', {
+            'items': [path]
+          }),
+          throwsArgumentError);
+
+      final both = {
+        'items': [auto, path]
+      };
+      approve = false;
+      await tools().run('delete_items', both);
+      expect(paths.length + autos.length, 2);
+      expect(questions.last, 'Delete these 2 items? Auto "Auto"\nPath "A"');
+
+      approve = true;
+      locked = 'locked';
+      await expectLater(tools().run('delete_items', both), throwsArgumentError);
+      locked = null;
+      await tools().run('delete_items', both);
+      expect(paths.length + autos.length, 0);
+
+      undo.last();
+      expect(paths.single.name, 'A');
+      expect(autos.single.getAllPathNames(), ['A']);
+      expect(undo.last, throwsStateError);
     });
 
     test('changes a path, shows what changes, and can undo it', () async {

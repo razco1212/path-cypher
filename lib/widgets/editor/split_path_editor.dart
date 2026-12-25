@@ -12,6 +12,7 @@ import 'package:pathplanner/path/rotation_target.dart';
 import 'package:pathplanner/path/waypoint.dart';
 import 'package:pathplanner/services/log.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
+import 'package:pathplanner/robot_features/outside_part.dart';
 import 'package:pathplanner/trajectory/config.dart';
 import 'package:pathplanner/trajectory/trajectory.dart';
 import 'package:pathplanner/util/prefs.dart';
@@ -506,6 +507,7 @@ class _SplitPathEditorState extends State<SplitPathEditor>
                         fieldImage: widget.fieldImage,
                         robotSize:
                             RobotConfig.fromPrefs(widget.prefs).bumperSize,
+                        robotFeatures: OutsidePart.loadFeatures(widget.prefs),
                         paths: [widget.path.name],
                       ),
                     ),

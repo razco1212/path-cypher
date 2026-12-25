@@ -34,6 +34,10 @@ class ProjectTools {
   final void Function(PathPlannerPath path)? savePath;
   final void Function(PathPlannerAuto auto)? saveAuto;
 
+  /// Deletes items and their files. Null means that nothing can be deleted.
+  final void Function(List<PathPlannerPath> paths, List<PathPlannerAuto> autos)?
+      deleteItems;
+
   /// Asks the user whether something may be changed. Null means no question is needed.
   final Future<bool> Function(String title, String details)? confirm;
 
@@ -55,6 +59,7 @@ class ProjectTools {
     required this.addAuto,
     this.savePath,
     this.saveAuto,
+    this.deleteItems,
     this.confirm,
     this.onChanged,
     this.lockedReason,
@@ -82,9 +87,80 @@ class ProjectTools {
         return _editPath(input);
       case 'edit_auto':
         return _editAuto(input);
+      case 'delete_items':
+        return _deleteItems(input['items']);
       default:
         throw ArgumentError('Unknown tool "$name"');
     }
+  }
+
+  Future<String> _deleteItems(dynamic items) async {
+    final delete = deleteItems;
+    if (delete == null) throw ArgumentError('Nothing can be deleted here');
+    if (items is! List || items.isEmpty) {
+      throw ArgumentError('Give at least one item');
+    }
+
+    final oldPaths = <PathPlannerPath>{};
+    final oldAutos = <PathPlannerAuto>{};
+    for (final item in items) {
+      final kind = item is Map ? item['kind'] : null;
+      final name = item is Map ? item['name'] : null;
+      final reason = lockedReason?.call('$kind', '$name');
+      if (reason != null) throw ArgumentError(reason);
+      final foundPath = paths().where((p) => kind == 'path' && p.name == name);
+      final foundAuto = autos().where((a) => kind == 'auto' && a.name == name);
+      if (foundPath.isEmpty && foundAuto.isEmpty) {
+        throw ArgumentError('There is no $kind named "$name"');
+      }
+      oldPaths.addAll(foundPath);
+      oldAutos.addAll(foundAuto);
+    }
+
+    // Checked again after the question, because the user may have changed something
+    void checkUse() {
+      for (final auto in autos()) {
+        if (auto.choreoAuto || oldAutos.contains(auto)) continue;
+        for (final path in oldPaths) {
+          if (auto.getAllPathNames().contains(path.name)) {
+            throw ArgumentError(
+                'The path "${path.name}" is used by the auto "${auto.name}". Take it out of that auto first, or delete the auto too.');
+          }
+        }
+      }
+    }
+
+    checkUse();
+    final names = [
+      for (final a in oldAutos) 'Auto "${a.name}"',
+      for (final p in oldPaths) 'Path "${p.name}"',
+    ];
+    if (!await _approved(
+        names.length == 1
+            ? 'Delete this ${oldPaths.isEmpty ? 'auto' : 'path'}?'
+            : 'Delete these ${names.length} items?',
+        names.join('\n'))) {
+      return declined;
+    }
+    checkUse();
+    delete(oldPaths.toList(), oldAutos.toList());
+
+    onChanged?.call(
+        names.length == 1 ? names.single : '${names.length} deleted items', () {
+      for (final p in oldPaths) {
+        if (paths().any((o) => o.name.toLowerCase() == p.name.toLowerCase())) {
+          throw StateError('There is a new path named "${p.name}" now.');
+        }
+      }
+      for (final a in oldAutos) {
+        if (autos().any((o) => o.name.toLowerCase() == a.name.toLowerCase())) {
+          throw StateError('There is a new auto named "${a.name}" now.');
+        }
+      }
+      oldPaths.forEach(addPath);
+      oldAutos.forEach(addAuto);
+    });
+    return 'Deleted: ${names.join(', ')}. The user can undo it with the button in the chat.';
   }
 
   static String _point(Translation2d p) =>

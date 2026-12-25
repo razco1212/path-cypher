@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math';
 import 'dart:ui';
 
@@ -7,6 +6,7 @@ import 'package:pathplanner/path/choreo_path.dart';
 import 'package:pathplanner/path/point_towards_zone.dart';
 import 'package:pathplanner/path/rotation_target.dart';
 import 'package:pathplanner/robot_features/feature.dart';
+import 'package:pathplanner/robot_features/outside_part.dart';
 import 'package:pathplanner/trajectory/config.dart';
 import 'package:pathplanner/trajectory/trajectory.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
@@ -76,14 +76,7 @@ class PathPainter extends CustomPainter {
             (robotConfig.bumperSize.height * robotConfig.bumperSize.height)) /
         2.0;
 
-    for (String featureJson in prefs.getStringList(PrefsKeys.robotFeatures) ??
-        Defaults.robotFeatures) {
-      try {
-        robotFeatures.add(Feature.fromJson(jsonDecode(featureJson))!);
-      } catch (_) {
-        // Ignore and skip loading this feature
-      }
-    }
+    robotFeatures.addAll(OutsidePart.loadFeatures(prefs));
 
     if (simulatedPath != null && animation != null) {
       previewTime =
