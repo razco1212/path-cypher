@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:collection/collection.dart';
 import 'package:file/file.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:pathplanner/util/event_usage.dart';
 import 'package:pathplanner/util/mirror.dart';
 import 'package:flutter/services.dart';
@@ -14,6 +18,8 @@ import 'package:pathplanner/commands/named_command.dart';
 import 'package:pathplanner/pages/auto_editor_page.dart';
 import 'package:pathplanner/pages/choreo_path_editor_page.dart';
 import 'package:pathplanner/pages/path_editor_page.dart';
+import 'package:pathplanner/pages/project/assistant_host.dart';
+import 'package:pathplanner/pages/project/assistant_panel.dart';
 import 'package:pathplanner/pages/project/project_item_card.dart';
 import 'package:pathplanner/auto/pathplanner_auto.dart';
 import 'package:pathplanner/path/choreo_path.dart';
@@ -21,7 +27,15 @@ import 'package:pathplanner/path/event_marker.dart';
 import 'package:pathplanner/path/path_constraints.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
 import 'package:pathplanner/path/waypoint.dart';
+import 'package:pathplanner/services/ai/ai_session.dart';
+import 'package:pathplanner/services/ai/ai_tools.dart';
+import 'package:pathplanner/services/ai/project_tools.dart';
+import 'package:pathplanner/services/ai/robot_code.dart';
+import 'package:pathplanner/services/ai/robot_sim.dart';
 import 'package:pathplanner/services/pplib_telemetry.dart';
+import 'package:pathplanner/trajectory/auto_simulator.dart';
+import 'package:pathplanner/trajectory/config.dart';
+import 'package:pathplanner/util/config_checks.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/util/wpimath/geometry.dart';
 import 'package:pathplanner/pages/project/project_explorer.dart';
@@ -106,11 +120,30 @@ class _ProjectPageState extends State<ProjectPage> {
   late bool _explorerVisible;
   late double _explorerWidth;
 
+  // The assistant outlives this page, and works on whichever page is shown now
+  static _ProjectPageState? _shownPage;
+  late final AssistantHost _assistant =
+      AssistantHost.of(widget.pathplannerDirectory.path, _setUpAssistant);
+  final GlobalKey _workspaceKey = GlobalKey();
+  Pose2d? _livePose, _liveTarget;
+  List<num>? _liveSpeeds;
+  final List<StreamSubscription<dynamic>> _liveSubs = [];
+
   FileSystem get fs => widget.fs;
 
   @override
   void initState() {
     super.initState();
+    _shownPage = this;
+    _assistant.addListener(_onAssistantChanged);
+    final telemetry = widget.telemetry;
+    if (telemetry != null) {
+      _liveSubs.addAll([
+        telemetry.currentPoseStream().listen((p) => _livePose = p),
+        telemetry.targetPoseStream().listen((p) => _liveTarget = p),
+        telemetry.velocitiesStream().listen((v) => _liveSpeeds = v),
+      ]);
+    }
 
     _pathSearchController = TextEditingController();
     _autoSearchController = TextEditingController();
@@ -179,6 +212,11 @@ class _ProjectPageState extends State<ProjectPage> {
       ProjectPage.backHandler = null;
     }
     _chorWatcherSub?.cancel();
+    if (identical(_shownPage, this)) _shownPage = null;
+    _assistant.removeListener(_onAssistantChanged);
+    for (final sub in _liveSubs) {
+      sub.cancel();
+    }
 
     _pathSearchController.dispose();
     _autoSearchController.dispose();
@@ -818,6 +856,299 @@ class _ProjectPageState extends State<ProjectPage> {
     _openTab(WorkspaceTabKind.auto, auto);
   }
 
+  // ---------------------------------------------------------------------------
+  // Assistant
+  // ---------------------------------------------------------------------------
+
+  void _onAssistantChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _undoAssistantChange() {
+    final problem = _assistant.undoLast();
+    if (problem != null) {
+      ScaffoldMessenger.of(this.context)
+          .showSnackBar(SnackBar(content: Text(problem)));
+    }
+  }
+
+  /// Everything goes through the page that is shown now, because this one may be
+  /// replaced while the assistant is working
+  static _ProjectPageState _page() {
+    final page = _shownPage;
+    if (page == null || !page.mounted || page._loading) {
+      throw StateError(
+          'The project page is not open. Ask the user to go back to it.');
+    }
+    return page;
+  }
+
+  void _setUpAssistant(AssistantHost host) {
+    final fs = widget.fs;
+    final root =
+        RobotCode.rootOf(widget.pathplannerDirectory.path, widget.fs.path);
+    Future<bool> confirm(String title, String details) async =>
+        await _page()._confirmAssistantAction(title, details) &&
+        !host.session.stopped;
+
+    final tools = AiTools(
+      fs: fs,
+      project: ProjectTools(
+        paths: () => _page()._paths,
+        autos: () => _page()._autos,
+        events: () => ProjectPage.events,
+        fieldSize: () => _page().widget.fieldImage.getFieldSizeMeters(),
+        defaultConstraints: () => _page()._getDefaultConstraints(),
+        newPath: (name) => PathPlannerPath.defaultPath(
+          pathDir: _page()._pathsDirectory.path,
+          name: name,
+          fs: fs,
+          constraints: _page()._getDefaultConstraints(),
+        ),
+        newAuto: (name) => PathPlannerAuto.defaultAuto(
+          autoDir: _page()._autosDirectory.path,
+          name: name,
+          fs: fs,
+        ),
+        addPath: (path) => _page()._addAssistantPath(path),
+        addAuto: (auto) => _page()._addAssistantAuto(auto),
+        savePath: (path) => _page()._saveAssistantPath(path),
+        saveAuto: (auto) => _page()._saveAssistantAuto(auto),
+        confirm: confirm,
+        onChanged: host.addUndo,
+        lockedReason: (kind, name) {
+          final page = _page();
+          final locked = kind == 'path'
+              ? page._isPathLocked(name)
+              : page._isAutoLocked(name);
+          return locked
+              ? '"$name" is locked. The user has to unlock it first.'
+              : null;
+        },
+      ),
+      code: RobotCode(
+        fs: fs,
+        root: root,
+        confirm: confirm,
+        onChanged: host.addUndo,
+      ),
+      sim: RobotSim(fs, root),
+      app: AiAppActions(
+        estimateTimes: () => _page()._describeTimes(),
+        robotSettings: () => _page()._describeRobotSettings(),
+        liveRobot: () => _page()._describeLiveRobot(),
+        openItem: (kind, name) => _page()._openForAssistant(kind, name),
+        screenPicture: () => _page()._takeWorkspacePicture(),
+        runs: () => _page().widget.telemetry?.recorder.runs ?? [],
+      ),
+    );
+
+    host.tools = tools;
+    host.session = AiSession(
+      tools: aiToolDefinitions,
+      systemPrompt: aiSystemPrompt,
+      runTool: tools.run,
+      describeTool: AiTools.describe,
+      onStop: tools.sim.cancelRun,
+      contextNote: () {
+        final page = _shownPage;
+        if (page == null) return '';
+        final tab = page._currentTab;
+        return 'Project: ${page._projectName()}. On screen: '
+            '${tab == null ? 'the project overview' : '${tab.kind.name} "${tab.name}"'}.';
+      },
+    );
+  }
+
+  void _addAssistantPath(PathPlannerPath path) {
+    path.generateAndSavePath();
+    setState(() {
+      _paths.add(path);
+      _sortPaths(_pathSortValue);
+    });
+    _openPath(path);
+  }
+
+  void _addAssistantAuto(PathPlannerAuto auto) {
+    auto.saveFile();
+    setState(() {
+      _autos.add(auto);
+      _sortAutos(_autoSortValue);
+    });
+    _openTab(WorkspaceTabKind.auto, auto);
+  }
+
+  void _saveAssistantPath(PathPlannerPath path) {
+    path.generateAndSavePath();
+    _onPathEdited(path);
+    if (widget.hotReload) widget.telemetry?.hotReloadPath(path);
+    _reloadEditors(path);
+  }
+
+  void _saveAssistantAuto(PathPlannerAuto auto) {
+    auto.saveFile();
+    if (widget.hotReload) widget.telemetry?.hotReloadAuto(auto);
+    _reloadEditors(auto);
+  }
+
+  /// Rebuilds the open editor of [item], which keeps its own copy of what it shows.
+  /// An auto on screen is rebuilt too, because it draws its paths.
+  void _reloadEditors(Object item) {
+    setState(() {
+      for (int i = 0; i < _tabs.length; i++) {
+        final old = _tabs[i];
+        final isShownAuto =
+            _activeTab == i + 1 && old.kind == WorkspaceTabKind.auto;
+        if (!identical(old.item, item) && !isShownAuto) continue;
+
+        final fresh = WorkspaceTab(old.kind, old.item);
+        _tabs[i] = fresh;
+        for (int h = 0; h < _tabHistory.length; h++) {
+          if (identical(_tabHistory[h], old)) _tabHistory[h] = fresh;
+        }
+        old.undoStack.clearHistory();
+      }
+    });
+  }
+
+  void _openForAssistant(String kind, String name) {
+    final tabKind =
+        kind == 'path' ? WorkspaceTabKind.path : WorkspaceTabKind.auto;
+    final item = _findItem(tabKind, name);
+    if (item == null) throw ArgumentError('There is no $kind named "$name"');
+    _openTab(tabKind, item);
+  }
+
+  Future<String> _takeWorkspacePicture() async {
+    // Let an editor that was just opened draw itself
+    await Future.delayed(const Duration(milliseconds: 700));
+    final boundary = _workspaceKey.currentContext?.findRenderObject()
+        as RenderRepaintBoundary?;
+    if (boundary == null) throw StateError('Nothing is on the screen');
+
+    final image = await boundary.toImage(
+        pixelRatio: min(1.5, 1500 / boundary.size.longestSide));
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    if (data == null) throw StateError('The picture could not be taken');
+    return base64Encode(data.buffer.asUint8List());
+  }
+
+  String _describeTimes() {
+    final config = RobotConfig.fromPrefs(widget.prefs);
+    String time(List<PathPlannerPath> paths) {
+      try {
+        final result = AutoSimulator.simulateAuto(paths, config);
+        final seconds = result?.getTotalTimeSeconds();
+        if (seconds == null || !seconds.isFinite) return 'cannot be driven';
+        final top = result!.states
+            .map((s) =>
+                sqrt(pow(s.fieldSpeeds.vx, 2) + pow(s.fieldSpeeds.vy, 2)))
+            .reduce(max);
+        return '${seconds.toStringAsFixed(2)} s, top speed ${top.toStringAsFixed(2)} m/s';
+      } catch (_) {
+        return 'cannot be driven';
+      }
+    }
+
+    final byName = {for (final p in _paths) p.name: p};
+    return [
+      'Paths:',
+      for (final p in _paths)
+        '  ${p.name}: ${time([
+              p
+            ])} (limits ${p.globalConstraints.maxVelocityMPS} m/s, ${p.globalConstraints.maxAccelerationMPSSq} m/s²)',
+      'Autos, driving only:',
+      for (final a in _autos)
+        if (a.choreoAuto)
+          '  ${a.name}: uses Choreo paths, not calculated'
+        else
+          '  ${a.name}: ${time([
+                for (final n in a.getAllPathNames())
+                  if (byName[n] != null) byName[n]!
+              ])}',
+    ].join('\n');
+  }
+
+  String _describeRobotSettings() {
+    final config = RobotConfig.fromPrefs(widget.prefs);
+    final module = config.moduleConfig;
+    final trackwidth = widget.prefs.getDouble(PrefsKeys.robotTrackwidth) ??
+        Defaults.robotTrackwidth;
+    final warnings = robotConfigWarnings(
+      massKg: config.massKG,
+      moi: config.moi,
+      wheelRadiusM: module.wheelRadiusMeters,
+      maxDriveSpeed: module.maxDriveVelocityMPS,
+      wheelCOF: module.wheelCOF,
+      trackwidthM: trackwidth,
+    );
+    return [
+      jsonEncode({
+        'type': config.holonomic ? 'swerve' : 'tank',
+        'bumperWidthMeters': config.bumperSize.width,
+        'bumperLengthMeters': config.bumperSize.height,
+        'massKg': config.massKG,
+        'moiKgM2': config.moi,
+        'wheelRadiusMeters': module.wheelRadiusMeters,
+        'maxDriveSpeedMps': module.maxDriveVelocityMPS,
+        'driveMotor':
+            widget.prefs.getString(PrefsKeys.driveMotor) ?? Defaults.driveMotor,
+        'driveGearing': widget.prefs.getDouble(PrefsKeys.driveGearing) ??
+            Defaults.driveGearing,
+        'driveCurrentLimit': module.driveCurrentLimit,
+        'wheelFriction': module.wheelCOF,
+        'defaultConstraints': _getDefaultConstraints().toJson(),
+      }),
+      if (warnings.isEmpty) 'No warnings.' else ...warnings,
+    ].join('\n');
+  }
+
+  String _describeLiveRobot() {
+    final telemetry = widget.telemetry;
+    if (telemetry == null || !telemetry.isConnected) {
+      return 'Not connected to a robot or simulator${telemetry == null ? '' : ' (address ${telemetry.getServerAddress()})'}.';
+    }
+    String pose(Pose2d? p) => p == null
+        ? 'not published'
+        : 'x ${p.translation.x.toStringAsFixed(2)}, y ${p.translation.y.toStringAsFixed(2)}, ${p.rotation.degrees.toStringAsFixed(0)}°';
+    final v = _liveSpeeds;
+    return [
+      'Connected to ${telemetry.getServerAddress()}.',
+      'Position: ${pose(_livePose)}',
+      'Target: ${pose(_liveTarget)}',
+      if (v != null && v.length >= 4)
+        'Speed: actual ${v[0].toStringAsFixed(2)} m/s, commanded ${v[1].toStringAsFixed(2)} m/s; '
+            'turning: actual ${v[2].toStringAsFixed(0)}, commanded ${v[3].toStringAsFixed(0)} deg/s',
+      'These values are only updated while the robot follows a path.',
+    ].join('\n');
+  }
+
+  Future<bool> _confirmAssistantAction(String title, String details) async {
+    final approved = await showDialog<bool>(
+      context: this.context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 620,
+          child: SingleChildScrollView(child: SelectableText(details)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('No'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Yes'),
+          ),
+        ],
+      ),
+    );
+    return approved ?? false;
+  }
+
   Widget _buildExplorer() {
     return ProjectExplorer(
       key: const ValueKey('explorer'),
@@ -873,30 +1204,42 @@ class _ProjectPageState extends State<ProjectPage> {
           onClosed: (i) => setState(() => _closeTab(_tabs[i - 1])),
           onCloseOthers: _closeOtherTabs,
           onCloseAll: _closeAllTabs,
+          trailing: Tooltip(
+            message: 'AI assistant',
+            child: TextButton.icon(
+              key: const ValueKey('assistant-toggle'),
+              onPressed: () =>
+                  setState(() => _assistant.visible = !_assistant.visible),
+              icon: const Icon(Icons.auto_awesome_rounded, size: 18),
+              label: const Text('AI'),
+            ),
+          ),
         ),
         Expanded(
           key: const ValueKey('workspace'),
-          child: IndexedStack(
-            index: _activeTab,
-            children: [
-              KeyedSubtree(
-                key: const ValueKey('project-overview'),
-                child: TickerMode(
-                  enabled: _activeTab == 0,
-                  child: projectView,
-                ),
-              ),
-              for (int i = 0; i < _tabs.length; i++)
-                KeyedSubtree(
-                  key: _tabs[i].key,
-                  // Hidden editors keep their state but stop animating
-                  child: TickerMode(
-                    enabled: _activeTab == i + 1,
-                    child: _buildTabEditor(_tabs[i], _activeTab == i + 1),
+          child: RepaintBoundary(
+              key: _workspaceKey,
+              child: IndexedStack(
+                index: _activeTab,
+                children: [
+                  KeyedSubtree(
+                    key: const ValueKey('project-overview'),
+                    child: TickerMode(
+                      enabled: _activeTab == 0,
+                      child: projectView,
+                    ),
                   ),
-                ),
-            ],
-          ),
+                  for (int i = 0; i < _tabs.length; i++)
+                    KeyedSubtree(
+                      key: _tabs[i].key,
+                      // Hidden editors keep their state but stop animating
+                      child: TickerMode(
+                        enabled: _activeTab == i + 1,
+                        child: _buildTabEditor(_tabs[i], _activeTab == i + 1),
+                      ),
+                    ),
+                ],
+              )),
         ),
       ],
     );
@@ -933,6 +1276,23 @@ class _ProjectPageState extends State<ProjectPage> {
             ),
           ),
         Expanded(key: const ValueKey('main-area'), child: main),
+        if (_assistant.visible)
+          Container(
+            key: const ValueKey('assistant-box'),
+            width: 360,
+            decoration: BoxDecoration(
+              border:
+                  Border(left: BorderSide(color: colorScheme.outlineVariant)),
+            ),
+            child: AssistantPanel(
+              session: _assistant.session,
+              prefs: widget.prefs,
+              onClose: () => setState(() => _assistant.visible = false),
+              onLogAdded: _assistant.tools.addedLogs.add,
+              undoLabel: _assistant.undoLabel,
+              onUndo: _undoAssistantChange,
+            ),
+          ),
       ],
     );
   }

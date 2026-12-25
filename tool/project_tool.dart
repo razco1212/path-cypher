@@ -1,4 +1,4 @@
-// Lists, checks and creates paths and autos from the command line, without the app.
+// Lists, checks, creates and edits paths and autos from the command line, without the app.
 // It runs through `flutter test` because the path code needs Flutter. See README.md.
 import 'dart:convert';
 import 'dart:io';
@@ -10,10 +10,9 @@ import 'package:pathplanner/auto/pathplanner_auto.dart';
 import 'package:pathplanner/pages/project/project_page.dart';
 import 'package:pathplanner/path/path_constraints.dart';
 import 'package:pathplanner/path/pathplanner_path.dart';
+import 'package:pathplanner/services/ai/project_tools.dart';
 import 'package:pathplanner/util/prefs.dart';
 import 'package:pathplanner/widgets/field_image.dart';
-
-import 'project_tools.dart';
 
 void main() {
   test('project tool', () async {

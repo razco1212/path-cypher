@@ -1,6 +1,6 @@
 # Project tool
 
-Checks and creates paths and autos of a robot project from the command line.
+Checks, creates and edits paths and autos of a robot project from the command line.
 
     PP_PROJECT="C:/path/to/robot/project" PP_COMMAND='{"tool":"check_project"}' flutter test tool/project_tool.dart
 
@@ -13,4 +13,4 @@ Checks and creates paths and autos of a robot project from the command line.
 | `create_auto` | `name`, `steps` `[{type: path / command / wait, name?, seconds?}]`, `folder?` |
 
 Put `input` next to `tool`: `{"tool":"read_item","input":{"kind":"auto","name":"X"}}`.
-It never changes or deletes existing items. Reopen the project in the app to see new ones.
+`edit_path` and `edit_auto` change an existing item right away, without asking (inputs: `lib/services/ai/ai_tools.dart`). Nothing is ever deleted. Reopen the project in the app to see new ones.

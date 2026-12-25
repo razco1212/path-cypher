@@ -56,6 +56,9 @@ class WorkspaceTabBar extends StatelessWidget {
   /// Shown before the first tab, e.g. a button that shows or hides the explorer
   final Widget? leading;
 
+  /// Shown at the right end of the strip
+  final Widget? trailing;
+
   const WorkspaceTabBar({
     super.key,
     required this.tabs,
@@ -65,6 +68,7 @@ class WorkspaceTabBar extends StatelessWidget {
     required this.onCloseOthers,
     required this.onCloseAll,
     this.leading,
+    this.trailing,
   });
 
   @override
@@ -79,32 +83,42 @@ class WorkspaceTabBar extends StatelessWidget {
           bottom: BorderSide(color: colorScheme.outlineVariant, width: 1),
         ),
       ),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (leading != null) leading!,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: _buildStrip()),
+          if (trailing != null) trailing!,
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStrip() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (leading != null) leading!,
+          _TabButton(
+            key: const ValueKey('tab-project'),
+            icon: Icons.dashboard_rounded,
+            label: 'Project',
+            active: activeIndex == 0,
+            onTap: () => onSelected(0),
+          ),
+          for (int i = 0; i < tabs.length; i++)
             _TabButton(
-              key: const ValueKey('tab-project'),
-              icon: Icons.dashboard_rounded,
-              label: 'Project',
-              active: activeIndex == 0,
-              onTap: () => onSelected(0),
+              key: ValueKey('tab-${tabs[i].key}'),
+              icon: tabs[i].icon,
+              label: tabs[i].name,
+              active: activeIndex == i + 1,
+              onTap: () => onSelected(i + 1),
+              onClose: () => onClosed(i + 1),
+              onCloseOthers: () => onCloseOthers(i + 1),
+              onCloseAll: onCloseAll,
             ),
-            for (int i = 0; i < tabs.length; i++)
-              _TabButton(
-                key: ValueKey('tab-${tabs[i].key}'),
-                icon: tabs[i].icon,
-                label: tabs[i].name,
-                active: activeIndex == i + 1,
-                onTap: () => onSelected(i + 1),
-                onClose: () => onClosed(i + 1),
-                onCloseOthers: () => onCloseOthers(i + 1),
-                onCloseAll: onCloseAll,
-              ),
-          ],
-        ),
+        ],
       ),
     );
   }
